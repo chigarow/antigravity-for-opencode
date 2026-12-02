@@ -11,27 +11,23 @@ import { tmpdir } from "node:os";
 const SCRIPT_PATH = join(import.meta.dir, "..", "scripts", "agy-delegate.sh");
 
 const EXPECTED_TIERS = [
-  { slug: "flash-3.8-hi", display: "Gemini 3.8 Flash (High)" },
-  { slug: "flash-3.8-med", display: "Gemini 3.8 Flash (Medium)" },
-  { slug: "flash-3.8-lo", display: "Gemini 3.8 Flash (Low)" },
   { slug: "claude-sonnet-5-5-hi", display: "Claude Sonnet 5.5 (High)" },
   { slug: "claude-sonnet-5-5-med", display: "Claude Sonnet 5.5 (Medium)" },
   { slug: "claude-sonnet-5-5-lo", display: "Claude Sonnet 5.5 (Low)" },
   { slug: "claude-opus-5-5-hi", display: "Claude Opus 5.5 (High)" },
   { slug: "claude-opus-5-5-med", display: "Claude Opus 5.5 (Medium)" },
   { slug: "claude-opus-5-5-lo", display: "Claude Opus 5.5 (Low)" },
-  { slug: "argon-4-hi", display: "Gemini 4 Argon (High)" },
-  { slug: "argon-4-med", display: "Gemini 4 Argon (Medium)" },
-  { slug: "argon-4-lo", display: "Gemini 4 Argon (Low)" },
   { slug: "neon-4-hi", display: "Gemini 4 Neon (High)" },
   { slug: "neon-4-med", display: "Gemini 4 Neon (Medium)" },
   { slug: "neon-4-lo", display: "Gemini 4 Neon (Low)" },
   { slug: "neon-4-xhigh", display: "Gemini 4 Neon (XHigh)" },
+  { slug: "carbon-4-hi", display: "Gemini 4 Carbon (High)" },
+  { slug: "carbon-4-med", display: "Gemini 4 Carbon (Medium)" },
+  { slug: "carbon-4-lo", display: "Gemini 4 Carbon (Low)" },
   { slug: "hydrogen-4-hi", display: "Gemini 4 Hydrogen (High)" },
   { slug: "hydrogen-4-med", display: "Gemini 4 Hydrogen (Medium)" },
   { slug: "hydrogen-4-lo", display: "Gemini 4 Hydrogen (Low)" },
   { slug: "hydrogen-4-xhigh", display: "Gemini 4 Hydrogen (XHigh)" },
-  { slug: "gpt-oss-120b-med", display: "GPT-OSS 120B (Medium)" },
 ];
 
 /** Case arm whose sole pattern is exactly `slug)` (no compound patterns). */
@@ -45,13 +41,13 @@ function readScript(): string {
 }
 
 describe("bash tier parity (scripts/agy-delegate.sh)", () => {
-  test("default TIER is flash-3.8-med", () => {
+  test("default TIER is hydrogen-4-med", () => {
     // Given: the standalone delegate script source
     const source = readScript();
 
     // When: we inspect the default TIER assignment
-    // Then: default is the versioned flash-3.8-med slug
-    expect(source).toContain('TIER="flash-3.8-med"');
+    // Then: default is the hydrogen-4-med slug
+    expect(source).toContain('TIER="hydrogen-4-med"');
   });
 
   test("model_for_tier case arms map each versioned slug to its display name", () => {
@@ -60,12 +56,22 @@ describe("bash tier parity (scripts/agy-delegate.sh)", () => {
 
     // When / Then: each expected sole arm exists and echoes the frozen display name
     for (const { slug, display } of EXPECTED_TIERS) {
-      expect(source).toMatch(soleCaseArm(slug));
-      expect(source).toContain(`echo "${display}"`);
+      const arm = source.split("\n").find((line) => soleCaseArm(slug).test(line));
+      expect(arm?.trim().replace(/\s+/g, " ")).toBe(`${slug}) echo "${display}" ;;`.replace(/\s+/g, " "));
     }
   });
 
-  test.each(EXPECTED_TIERS.filter(({ slug }) => /^(?:hydrogen-4-|neon-4-|gpt-oss-120b-)/.test(slug)))(
+  test("model_for_tier contains exactly the seventeen case arms", () => {
+    const table = readScript().match(/model_for_tier\(\) \{([\s\S]*?)\n\}/);
+    expect(table).not.toBeNull();
+    const arms = [...table![1].matchAll(/^\s*([^\s)]+)\)/gm)]
+      .map((match) => match[1])
+      .filter((arm) => arm !== "*");
+    expect(arms).toHaveLength(EXPECTED_TIERS.length);
+    expect(arms.sort()).toEqual(EXPECTED_TIERS.map(({ slug }) => slug).sort());
+  });
+
+  test.each(EXPECTED_TIERS.filter(({ slug }) => /^(?:hydrogen-4-|neon-4-|carbon-4-)/.test(slug)))(
     "$slug passes its exact display label to agy",
     async ({ slug, display }) => {
       const tmp = mkdtempSync(join(tmpdir(), "agy-bash-tier-"));
@@ -86,18 +92,21 @@ describe("bash tier parity (scripts/agy-delegate.sh)", () => {
     },
   );
 
-  test("usage help lists the twenty-one versioned tiers", () => {
+  test("usage help lists the seventeen tiers", () => {
     // Given: usage() heredoc
     const source = readScript();
 
-    // When / Then: help documents all twenty-one tier slugs
+    // When / Then: help documents all seventeen tier slugs
     for (const { slug } of EXPECTED_TIERS) {
       expect(source).toContain(slug);
     }
     // Tier option line lists the new surface in canonical groups
     expect(source).toMatch(
-      /--tier\s+<[^>]*flash-3\.8-hi[^>]*flash-3\.8-med[^>]*flash-3\.8-lo[^>]*claude-sonnet-5-5[^>]*claude-opus-5-5[^>]*argon-4[^>]*neon-4[^>]*hydrogen-4[^>]*gpt-oss-120b-med[^>]*>/,
+      /--tier\s+<[^>]*claude-sonnet-5-5[^>]*claude-opus-5-5[^>]*neon-4[^>]*carbon-4[^>]*hydrogen-4[^>]*>/,
     );
+    expect(source).toContain("Tier is validated first, even with --model.");
+    expect(source).toContain("When set, --model wins over the tier mapping.");
+    expect(source).toContain("Omit --tier to select an exact label with --model alone.");
     // --timeout help documents the uniform 15m default
     expect(source).toMatch(/--timeout.*default 15m for all tiers/);
   });
@@ -129,15 +138,16 @@ describe("bash tier parity (scripts/agy-delegate.sh)", () => {
     }
 
     // Every tier family defaults to the uniform 15m
-    expect(await timeoutForTier("flash-3.8-med")).toBe("15m");
+    expect(await timeoutForTier("hydrogen-4-med")).toBe("15m");
     expect(await timeoutForTier("claude-sonnet-5-5-lo")).toBe("15m");
     expect(await timeoutForTier("claude-opus-5-5-hi")).toBe("15m");
-    expect(await timeoutForTier("argon-4-hi")).toBe("15m");
+    expect(await timeoutForTier("neon-4-hi")).toBe("15m");
+    expect(await timeoutForTier("carbon-4-hi")).toBe("15m");
     // explicit --timeout always wins, even for the heaviest tiers
-    expect(await timeoutForTier("argon-4-lo", ["--timeout", "5m"])).toBe("5m");
+    expect(await timeoutForTier("carbon-4-lo", ["--timeout", "5m"])).toBe("5m");
   });
 
-  test("omitted --tier defaults to Gemini 3.8 Flash (Medium) with 15m print-timeout", async () => {
+  test("omitted --tier defaults to Gemini 4 Hydrogen (Medium) with 15m print-timeout", async () => {
     // Given: a fake `agy` on a private PATH that captures every arg it receives
     const tmp = mkdtempSync(join(tmpdir(), "agy-bash-default-"));
     const captureFile = join(tmp, "args.txt");
@@ -158,12 +168,12 @@ describe("bash tier parity (scripts/agy-delegate.sh)", () => {
     });
     const exitCode = await proc.exited;
 
-    // Then: fake agy ran and captured the 3.8 default model + Flash-family 10m timeout
+    // Then: fake agy ran and captured the Hydrogen default model and uniform 15m timeout
     expect(exitCode).toBe(0);
     const lines = readFileSync(captureFile, "utf8").split("\n");
     const modelIdx = lines.indexOf("--model");
     expect(modelIdx).toBeGreaterThanOrEqual(0);
-    expect(lines[modelIdx + 1]).toBe("Gemini 3.8 Flash (Medium)");
+    expect(lines[modelIdx + 1]).toBe("Gemini 4 Hydrogen (Medium)");
     const timeoutIdx = lines.indexOf("--print-timeout");
     expect(timeoutIdx).toBeGreaterThanOrEqual(0);
     expect(lines[timeoutIdx + 1]).toBe("15m");
@@ -204,19 +214,20 @@ describe("bash tier parity (scripts/agy-delegate.sh)", () => {
     expect(stderr).toBe("");
   });
 
-  test("usage help tier list is exactly the twenty-one v0.16.0 tiers", () => {
+  test("usage help tier list is exactly the seventeen tiers", () => {
     // Given: usage() --tier option line
     const source = readScript();
     const m = source.match(/--tier\s+<([^>]+)>/);
     expect(m).not.toBeNull();
-    const listed = new Set(
+    const listed = (
       m![1]
         .split("|")
         .map((s) => s.trim())
         .filter(Boolean),
     );
     const expected = new Set(EXPECTED_TIERS.map((t) => t.slug));
-    expect(listed).toEqual(expected);
+    expect(listed).toHaveLength(EXPECTED_TIERS.length);
+    expect(new Set(listed)).toEqual(expected);
   });
 
   test("process rejects all removed tiers with unknown tier", async () => {
@@ -226,7 +237,7 @@ describe("bash tier parity (scripts/agy-delegate.sh)", () => {
     writeFileSync(fakeAgy, `#!/usr/bin/env bash\necho fake\n`);
     chmodSync(fakeAgy, 0o755);
     const script = SCRIPT_PATH;
-    const removed = ["flash-3.5", "flash-3.5-hi", "flash-3.5-med", "flash-3.5-lo", "pro-3.1", "pro-3.1-hi", "pro-3.1-lo", "flash-3.6", "flash-3.6-hi", "flash-3.6-med", "flash-3.6-lo", "flash-3.7-hi", "flash-3.7-med", "flash-3.7-lo", "flash", "flash-lo", "pro", "gpt-oss-120b-medium"];
+    const removed = ["flash-3.5", "flash-3.5-hi", "flash-3.5-med", "flash-3.5-lo", "pro-3.1", "pro-3.1-hi", "pro-3.1-lo", "flash-3.6", "flash-3.6-hi", "flash-3.6-med", "flash-3.6-lo", "flash-3.7-hi", "flash-3.7-med", "flash-3.7-lo", "flash", "flash-lo", "pro", "gpt-oss-120b-medium", "flash-3.8-hi", "flash-3.8-med", "flash-3.8-lo", "argon-4-hi", "argon-4-med", "argon-4-lo", "gpt-oss-120b-med"];
     for (const tier of removed) {
       const proc = Bun.spawn(["bash", script, "--tier", tier, "task"], {
         env: { ...process.env, PATH: `${tmp}:${process.env.PATH}` },
@@ -242,7 +253,7 @@ describe("bash tier parity (scripts/agy-delegate.sh)", () => {
     }
   });
 
-  test("removed High tiers die even when --model is set (no agy invoke)", async () => {
+  test("removed tiers die even when --model is set (no agy invoke)", async () => {
     // Given: fake agy that writes an invocation marker if ever reached
     const tmp = mkdtempSync(join(tmpdir(), "agy-bash-model-bypass-"));
     const marker = join(tmp, "invoked");
@@ -252,7 +263,7 @@ describe("bash tier parity (scripts/agy-delegate.sh)", () => {
       `#!/usr/bin/env bash\ntouch "${marker}"\necho fake\n`,
     );
     chmodSync(fakeAgy, 0o755);
-    const removed = ["flash-3.5-hi", "pro-3.1", "pro-3.1-lo", "flash-3.6", "flash-3.7-med", "gpt-oss-120b-medium"] as const;
+    const removed = ["flash-3.5-hi", "pro-3.1", "pro-3.1-lo", "flash-3.6", "flash-3.7-med", "gpt-oss-120b-medium", "flash-3.8-hi", "flash-3.8-med", "flash-3.8-lo", "argon-4-hi", "argon-4-med", "argon-4-lo", "gpt-oss-120b-med"] as const;
 
     for (const tier of removed) {
       try { unlinkSync(marker); } catch {}
@@ -297,7 +308,7 @@ describe("bash tier parity (scripts/agy-delegate.sh)", () => {
 
     // When: a valid tier is paired with an explicit exact model override
     const proc = Bun.spawn(
-      ["bash", SCRIPT_PATH, "--tier", "argon-4-med", "--model", "Custom Model", "task"],
+      ["bash", SCRIPT_PATH, "--tier", "carbon-4-med", "--model", "Custom Model", "task"],
       {
         env: { ...process.env, PATH: `${tmp}:${process.env.PATH}` },
         stdout: "pipe",

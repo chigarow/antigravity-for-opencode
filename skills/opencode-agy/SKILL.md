@@ -1,6 +1,6 @@
 ---
 name: opencode-agy
-description: Driving the `agy` tool from the opencode-agy plugin, which runs the Antigravity CLI (Gemini / Claude / Argon / Neon / Hydrogen / GPT-OSS) as a headless sub-agent. Use this whenever you hand scoped work to agy, pick an agy model tier, decide whether a task is worth delegating, resume a run that hit `AGY_ERROR [TIMEOUT]`, analyze a local PDF or image with agy, or explain an `AGY_ERROR [CODE]` result. Trigger it on "delegate to agy", "use gemini/antigravity", "/agy", or any plan to offload bulk or cross-model work, even when the plugin is never named.
+description: Driving the `agy` tool from the opencode-agy plugin, which runs the Antigravity CLI (Gemini / Claude / Carbon / Neon / Hydrogen) as a headless sub-agent. Use this whenever you hand scoped work to agy, pick an agy model tier, decide whether a task is worth delegating, resume a run that hit `AGY_ERROR [TIMEOUT]`, analyze a local PDF or image with agy, or explain an `AGY_ERROR [CODE]` result. Trigger it on "delegate to agy", "use gemini/antigravity", "/agy", or any plan to offload bulk or cross-model work, even when the plugin is never named.
 ---
 
 # opencode-agy
@@ -32,7 +32,7 @@ agy starts from zero, so the prompt must stand alone:
 | Argument | Notes |
 | --- | --- |
 | `prompt` | Required. Self-contained, starts with a normal word. |
-| `tier` | Model tier, default `flash-3.8-med`. See below. |
+| `tier` | Model tier, default `hydrogen-4-med`. See below. |
 | `dir` | Workspace for agy (`--add-dir`). Must be inside `AGY_WORKSPACE_ROOT` (default: current project), otherwise `DIR_NOT_ALLOWED`. |
 | `project` | Optional `--project <value>` for a specific Google Cloud project. |
 | `timeout` | Duration (`15m`, `300s`, `500ms`, `2h`) or a positive integer of ms (`300000` becomes `5m`). Default `15m`; anything above `4h` is clamped to `4h`. Rejected with `INVALID_TIMEOUT`: `0`, negatives, decimals such as `5.5h`, `1d`, `1h30m`, `05m`, empty or garbage. |
@@ -46,34 +46,30 @@ Output caps: stdout is cut at 100,000 bytes, and stderr is shown at 2,000 chars 
 
 ## Pick the tier
 
-Twenty-one tier names across seven model families. `hi` / `med` / `lo` select the High / Medium / Low variant; `hydrogen-4-xhigh` and `neon-4-xhigh` select the extra XHigh level (`gpt-oss-120b-med` ships only Medium). Pass tier names only: a CLI slug such as `gemini-4-neon-xhigh` as `tier` returns `INVALID_TIER`.
+Seventeen tier names across five model families. `hi` / `med` / `lo` select the High / Medium / Low variant; `hydrogen-4-xhigh` and `neon-4-xhigh` select the extra XHigh level. Pass tier names only: a CLI slug such as `gemini-4-neon-xhigh` as `tier` returns `INVALID_TIER`.
 
 | Tier | Use for |
 | --- | --- |
-| `flash-3.8-med` | Default. Everyday scoped work, works on every account. |
-| `flash-3.8-lo` | Cheap bulk: listings, extraction, format conversion, long low-stakes input. |
-| `flash-3.8-hi` | Bulk work that still needs real reasoning before it writes. |
-| `claude-sonnet-5-5-{hi,med,lo}` | Code correctness, reviews, careful multi-file edits. Needs a Pro or Ultra plan. |
-| `claude-opus-5-5-{hi,med,lo}` | Hardest merges, gnarly refactors, second opinion on a risky diff. Needs a Pro or Ultra plan. |
-| `argon-4-{hi,med,lo}` | Needs a **paid** Pro or Ultra plan. Trial, student, and partner-bundled plans do not get it. Run `agy models` to check entitlement. |
-| `neon-4-{hi,med,lo,xhigh}` | Frontier reasoning with four effort levels. Needs a **paid** Pro or Ultra plan, a Pro trial with an eligible premium device, or Gemini Enterprise. Free/Plus excluded; run `agy models` to check entitlement. |
-| `hydrogen-4-{hi,med,lo,xhigh}` | Fast agentic workhorse with four effort levels. Availability depends on your plan/account — run `agy models`. |
-| `gpt-oss-120b-med` | Open lightweight model, single Medium level, runs on Free/Plus too. Upstream lists a Nov 18, 2026 removal date; availability may end without notice. |
+| `claude-sonnet-5-5-{hi,med,lo}` | Code correctness, reviews, careful multi-file edits. Needs paid non-trial Pro/Ultra/Enterprise. |
+| `claude-opus-5-5-{hi,med,lo}` | Hardest merges, gnarly refactors, second opinion on a risky diff. Needs paid non-trial Pro/Ultra/Enterprise. |
+| `neon-4-{hi,med,lo,xhigh}` | Frontier reasoning with four effort levels. Needs paid Pro/Ultra/Enterprise or an eligible-device Pro trial; not on Free/Plus. |
+| `carbon-4-{hi,med,lo}` | Scoped reasoning with three effort levels. Needs paid Pro/Ultra/Enterprise or an eligible-device Pro trial; not on Free/Plus. |
+| `hydrogen-4-{hi,med,lo,xhigh}` | Default at Medium. Fast agentic workhorse with four effort levels; works on every plan. Run `agy models` to inspect the catalog. |
 
-Dropped tiers: `flash-3.5-*`, `flash-3.6-*`, `flash-3.7-*`, and `pro-3.1-*` have no aliases and return `INVALID_TIER`, even when `model` is set.
+Dropped tiers have no aliases and return `INVALID_TIER`, even when `model` is set. A supplied tier is validated first; when `model` is set it wins selection over a valid tier mapping. To use an account-specific model, omit `tier` and pass the exact display label from `agy models` via `model`.
 
 ## Recipes
 
-**Bulk generation.** `{ prompt, tier: "flash-3.8-med", dir: "<module dir>" }` with the brief naming the files, the test runner, and the coverage you expect.
+**Bulk generation.** `{ prompt, tier: "hydrogen-4-med", dir: "<module dir>" }` with the brief naming the files, the test runner, and the coverage you expect.
 
 **Local file analysis (PDF, PNG, any binary).** Try the cheap path first, then escalate:
 
-1. Call without `yolo`, with `dir` set to the file's parent directory. Headless agy cannot ask for permission, so it soft-denies file tools that need one and prints a stderr notice naming the allow-rule it needs.
-2. If the result is denied or empty, retry with all three: `yolo: true`, `sandbox: true`, and `AGY_ALLOW_YOLO=1` in the host environment. `yolo: true` without `sandbox: true` or without host consent returns `YOLO_NOT_APPROVED`. Omitting `yolo` entirely just runs without auto-approve; it is not an error.
+1. Call without `yolo` first, with `dir` set to the file's parent directory. File-tool permission behavior depends on the agy version, tool, and configuration. In December 2026, agy 1.5.20 read a TXT file without yolo, so omitting yolo is **not read isolation**. This does not establish PDF/PNG behavior or apply to all accounts/configurations.
+2. If file-tool permission is denied, enabling yolo requires all three: `yolo: true`, `sandbox: true`, and explicit host consent (`AGY_ALLOW_YOLO=1` in the host environment). `yolo: true` without `sandbox: true` or without host consent returns `YOLO_NOT_APPROVED`. Omitting `yolo` entirely just runs without auto-approve; it is not an error.
 
 ```json
 { "prompt": "Extract every line item from report.pdf into a markdown table.",
-  "tier": "flash-3.8-lo", "dir": "/abs/path/to/the/files/parent",
+  "tier": "hydrogen-4-lo", "dir": "/abs/path/to/the/files/parent",
   "yolo": true, "sandbox": true }
 ```
 
@@ -91,10 +87,10 @@ agy-side failures come back as `AGY_ERROR [CODE]` with a message, a `details` ob
 | --- | --- |
 | `TIMEOUT` | Resume with `conversation` and `details.suggestedNextTimeout`, see the recipe above. |
 | `DIR_NOT_ALLOWED` | `dir` is empty, flag-like, non-existent, or outside the workspace root. Omitting `dir` defaults to the workspace root, so leave it out for project-wide work. Use a path inside the project. |
-| `INVALID_TIER` | Unknown tier, a CLI slug, or a dropped name. Pick from the twenty-one above. |
+| `INVALID_TIER` | Unknown tier, a CLI slug, or a dropped name. Pick a supported tier from the table above. |
 | `YOLO_NOT_APPROVED` | Add `sandbox: true` and ask the host for `AGY_ALLOW_YOLO=1`, or drop `yolo`. |
 | `INVALID_ARGUMENT` / `INVALID_ARGS` / `INVALID_CONVERSATION_ID` / `INVALID_TIMEOUT` | Argument shape is wrong: a wrong type, empty or flag-like value, malformed conversation ID, or bad timeout. `INVALID_ARGS` means `continue: true` came with `conversation`. Fix the argument; retrying unchanged repeats the error. |
-| `MODEL_NOT_FOUND` | Model unavailable in this environment (entitlement, rollout, or CLI support vary). Run `agy models`, then fall back to a `flash-3.8-*` tier. |
+| `MODEL_NOT_FOUND` | Model unavailable in this environment (entitlement, rollout, or CLI support vary). Run `agy models`, then choose an available model or a supported tier. |
 | `QUOTA_EXHAUSTED` | Quota or rate limit. Needs a human: wait for the reset. Do not retry in a loop. |
 | `AUTH_REQUIRED` | Not signed in. Needs a human: run `agy` once interactively to log in. |
 | `AGY_NOT_FOUND` | `agy` is not on `PATH` for this host. Report it; retrying will not help. |

@@ -4,28 +4,47 @@ import { realpathSync } from "node:fs";
 import { tmpdir } from "os";
 import path from "node:path";
 
+export function parseAgyVersion(raw: string): {
+  major: number; minor: number; patch: number; prerelease?: string;
+} | null {
+  // ponytail: numeric cores suffice for the 1.5.20 gate; use bigint for exact huge-version comparisons.
+  const match = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(raw.trim());
+  if (!match) return null;
+  const [, major, minor, patch, prerelease] = match;
+  if (prerelease?.split(".").some(id => /^\d+$/.test(id) && id.length > 1 && id[0] === "0")) {
+    return null;
+  }
+  const numbers = [major, minor, patch].map(Number);
+  return {
+    major: numbers[0], minor: numbers[1], patch: numbers[2],
+    ...(prerelease ? { prerelease } : {}),
+  };
+}
+
+export function isAgyNoYoloQuarantined(version: NonNullable<ReturnType<typeof parseAgyVersion>>): boolean {
+  return version.major > 1 || (version.major === 1 &&
+    (version.minor > 5 || (version.minor === 5 &&
+      (version.patch > 20 || (version.patch === 20 && !version.prerelease)))));
+}
+
 export type Tier =
-  | "flash-3.8-hi"
-  | "flash-3.8-med"
-  | "flash-3.8-lo"
   | "claude-sonnet-5-5-hi"
   | "claude-sonnet-5-5-med"
   | "claude-sonnet-5-5-lo"
   | "claude-opus-5-5-hi"
   | "claude-opus-5-5-med"
   | "claude-opus-5-5-lo"
-  | "argon-4-hi"
-  | "argon-4-med"
-  | "argon-4-lo"
   | "neon-4-hi"
   | "neon-4-med"
   | "neon-4-lo"
   | "neon-4-xhigh"
+  | "carbon-4-hi"
+  | "carbon-4-med"
+  | "carbon-4-lo"
   | "hydrogen-4-hi"
   | "hydrogen-4-med"
   | "hydrogen-4-lo"
-  | "hydrogen-4-xhigh"
-  | "gpt-oss-120b-med";
+  | "hydrogen-4-xhigh";
 
 /**
  * Host-owned authority policy. Everything here comes from the plugin
@@ -84,27 +103,23 @@ export class AgyError extends Error {
 }
 
 const TIER_MODEL: Record<Tier, string> = {
-  "flash-3.8-hi": "Gemini 3.8 Flash (High)",
-  "flash-3.8-med": "Gemini 3.8 Flash (Medium)",
-  "flash-3.8-lo": "Gemini 3.8 Flash (Low)",
   "claude-sonnet-5-5-hi": "Claude Sonnet 5.5 (High)",
   "claude-sonnet-5-5-med": "Claude Sonnet 5.5 (Medium)",
   "claude-sonnet-5-5-lo": "Claude Sonnet 5.5 (Low)",
   "claude-opus-5-5-hi": "Claude Opus 5.5 (High)",
   "claude-opus-5-5-med": "Claude Opus 5.5 (Medium)",
   "claude-opus-5-5-lo": "Claude Opus 5.5 (Low)",
-  "argon-4-hi": "Gemini 4 Argon (High)",
-  "argon-4-med": "Gemini 4 Argon (Medium)",
-  "argon-4-lo": "Gemini 4 Argon (Low)",
   "neon-4-hi": "Gemini 4 Neon (High)",
   "neon-4-med": "Gemini 4 Neon (Medium)",
   "neon-4-lo": "Gemini 4 Neon (Low)",
   "neon-4-xhigh": "Gemini 4 Neon (XHigh)",
+  "carbon-4-hi": "Gemini 4 Carbon (High)",
+  "carbon-4-med": "Gemini 4 Carbon (Medium)",
+  "carbon-4-lo": "Gemini 4 Carbon (Low)",
   "hydrogen-4-hi": "Gemini 4 Hydrogen (High)",
   "hydrogen-4-med": "Gemini 4 Hydrogen (Medium)",
   "hydrogen-4-lo": "Gemini 4 Hydrogen (Low)",
   "hydrogen-4-xhigh": "Gemini 4 Hydrogen (XHigh)",
-  "gpt-oss-120b-med": "GPT-OSS 120B (Medium)",
 };
 
 /** Environment variables the delegated child is allowed to inherit. */
@@ -417,7 +432,7 @@ function assertNotFlagLike(name: string, value: string | undefined): void {
 
 /** The model name the caller's tier (or explicit override) resolves to. */
 function modelUsed(opts: AgyOptions): string {
-  return opts.model ?? TIER_MODEL[opts.tier ?? "flash-3.8-med"];
+  return opts.model ?? TIER_MODEL[opts.tier ?? "hydrogen-4-med"];
 }
 
 interface PreparedAgy {

@@ -1,6 +1,8 @@
 import { describe, test, expect, afterEach } from "bun:test";
 import {
   buildAgyArgs,
+  parseAgyVersion,
+  isAgyNoYoloQuarantined,
   runAgy,
   AgyError,
   parseConversationIdFromLog,
@@ -45,27 +47,51 @@ function createFakeProc({
   } as any;
 }
 
+describe("parseAgyVersion and no-yolo quarantine", () => {
+  const cases = [
+    ["1.5.20", { major: 1, minor: 5, patch: 20 }, true],
+    ["v1.5.21", { major: 1, minor: 5, patch: 21 }, true],
+    ["1.5.20-rc.1", { major: 1, minor: 5, patch: 20, prerelease: "rc.1" }, false],
+    ["1.5.19", { major: 1, minor: 5, patch: 19 }, false],
+    ["agy 1.5.21 available (installed 1.5.19)", null, false],
+    ["1.5.20+.", null, false],
+    ["", null, false],
+    ["1.5", null, false],
+    [" \nv1.5.20+build.01\n", { major: 1, minor: 5, patch: 20 }, true],
+    ["1.5.21-rc.1", { major: 1, minor: 5, patch: 21, prerelease: "rc.1" }, true],
+    ["1.5.20\nUpdate available", null, false],
+    ["01.5.20", null, false],
+    ["1.5.20-01", null, false],
+    ["1.5.20-rc_1", null, false],
+    ["1.5.20+build..1", null, false],
+  ] as const;
+
+  for (const [raw, expected, quarantined] of cases) {
+    test(`parses and classifies ${JSON.stringify(raw)}`, () => {
+      const version = parseAgyVersion(raw);
+      expect(version).toEqual(expected);
+      expect(version !== null && isAgyNoYoloQuarantined(version)).toBe(quarantined);
+      if (expected === null) {
+        expect(() => {
+          if (!version) throw new Error(`agy --version probe unparseable: ${JSON.stringify(raw)}`);
+        }).toThrow(`agy --version probe unparseable: ${JSON.stringify(raw)}`);
+      }
+    });
+  }
+});
+
 describe("buildAgyArgs", () => {
-  test("defaults to flash-3.8-med tier and 15m timeout", () => {
+  test("defaults to hydrogen-4-med tier and 15m timeout", () => {
     const args = buildAgyArgs({ prompt: "do something" });
     expect(args).toContain("--model");
-    expect(args).toContain("Gemini 3.8 Flash (Medium)");
+    expect(args).toContain("Gemini 4 Hydrogen (Medium)");
     expect(args).toContain("--print-timeout");
     expect(args).toContain("15m");
     expect(args).toContain("-p");
     expect(args[args.length - 1]).toBe("do something");
   });
 
-  test("maps all twenty-one versioned tiers correctly", () => {
-    expect(buildAgyArgs({ prompt: "x", tier: "flash-3.8-hi" })).toContain(
-      "Gemini 3.8 Flash (High)"
-    );
-    expect(buildAgyArgs({ prompt: "x", tier: "flash-3.8-med" })).toContain(
-      "Gemini 3.8 Flash (Medium)"
-    );
-    expect(buildAgyArgs({ prompt: "x", tier: "flash-3.8-lo" })).toContain(
-      "Gemini 3.8 Flash (Low)"
-    );
+  test("maps all seventeen versioned tiers correctly", () => {
     expect(buildAgyArgs({ prompt: "x", tier: "claude-sonnet-5-5-hi" })).toContain(
       "Claude Sonnet 5.5 (High)"
     );
@@ -84,15 +110,6 @@ describe("buildAgyArgs", () => {
     expect(buildAgyArgs({ prompt: "x", tier: "claude-opus-5-5-lo" })).toContain(
       "Claude Opus 5.5 (Low)"
     );
-    expect(buildAgyArgs({ prompt: "x", tier: "argon-4-hi" })).toContain(
-      "Gemini 4 Argon (High)"
-    );
-    expect(buildAgyArgs({ prompt: "x", tier: "argon-4-med" })).toContain(
-      "Gemini 4 Argon (Medium)"
-    );
-    expect(buildAgyArgs({ prompt: "x", tier: "argon-4-lo" })).toContain(
-      "Gemini 4 Argon (Low)"
-    );
     expect(buildAgyArgs({ prompt: "x", tier: "neon-4-hi" })).toContain(
       "Gemini 4 Neon (High)"
     );
@@ -105,6 +122,15 @@ describe("buildAgyArgs", () => {
     expect(buildAgyArgs({ prompt: "x", tier: "neon-4-xhigh" })).toContain(
       "Gemini 4 Neon (XHigh)"
     );
+    expect(buildAgyArgs({ prompt: "x", tier: "carbon-4-hi" })).toContain(
+      "Gemini 4 Carbon (High)"
+    );
+    expect(buildAgyArgs({ prompt: "x", tier: "carbon-4-med" })).toContain(
+      "Gemini 4 Carbon (Medium)"
+    );
+    expect(buildAgyArgs({ prompt: "x", tier: "carbon-4-lo" })).toContain(
+      "Gemini 4 Carbon (Low)"
+    );
     expect(buildAgyArgs({ prompt: "x", tier: "hydrogen-4-hi" })).toContain(
       "Gemini 4 Hydrogen (High)"
     );
@@ -116,9 +142,6 @@ describe("buildAgyArgs", () => {
     );
     expect(buildAgyArgs({ prompt: "x", tier: "hydrogen-4-xhigh" })).toContain(
       "Gemini 4 Hydrogen (XHigh)"
-    );
-    expect(buildAgyArgs({ prompt: "x", tier: "gpt-oss-120b-med" })).toContain(
-      "GPT-OSS 120B (Medium)"
     );
   });
 
@@ -243,9 +266,9 @@ describe("buildAgyArgs", () => {
     const args = buildAgyArgs({ prompt: "x", tier: "claude-sonnet-5-5-med" });
     expect(args).toContain("Claude Sonnet 5.5 (Medium)");
     expect(args).toContain("15m");
-    // Pairing: explicit claude-sonnet-5-5-med stays Sonnet while the omitted tier defaults to 3.8 Flash
+    // Pairing: explicit claude-sonnet-5-5-med stays Sonnet while the omitted tier defaults to hydrogen-4-med
     const omittedArgs = buildAgyArgs({ prompt: "x" });
-    expect(omittedArgs).toContain("Gemini 3.8 Flash (Medium)");
+    expect(omittedArgs).toContain("Gemini 4 Hydrogen (Medium)");
     expect(omittedArgs).not.toContain("Claude Sonnet 5.5 (Medium)");
   });
 
@@ -313,95 +336,103 @@ describe("buildAgyArgs", () => {
     expect(args).not.toContain("15m");
   });
 
-  test("flash-3.8-lo defaults timeout to 15m", () => {
-    const args = buildAgyArgs({ prompt: "x", tier: "flash-3.8-lo" });
-    expect(args).toContain("Gemini 3.8 Flash (Low)");
+  test("hydrogen-4-lo defaults timeout to 15m", () => {
+    const args = buildAgyArgs({ prompt: "x", tier: "hydrogen-4-lo" });
+    expect(args).toContain("Gemini 4 Hydrogen (Low)");
     expect(args).toContain("15m");
   });
 
-  test("flash-3.8-hi defaults timeout to 15m when tier is explicit", () => {
-    const args = buildAgyArgs({ prompt: "x", tier: "flash-3.8-hi" });
-    expect(args).toContain("Gemini 3.8 Flash (High)");
+  test("hydrogen-4-hi defaults timeout to 15m when tier is explicit", () => {
+    const args = buildAgyArgs({ prompt: "x", tier: "hydrogen-4-hi" });
+    expect(args).toContain("Gemini 4 Hydrogen (High)");
     expect(args).toContain("15m");
   });
 
-  // ---- flash-3.8-med default tier ----
+  // ---- hydrogen-4-med default tier ----
 
-  test("flash-3.8-med maps to Gemini 3.8 Flash (Medium) and defaults timeout to 15m", () => {
-    const args = buildAgyArgs({ prompt: "x", tier: "flash-3.8-med" });
-    expect(args).toContain("Gemini 3.8 Flash (Medium)");
+  test("hydrogen-4-med maps to Gemini 4 Hydrogen (Medium) and defaults timeout to 15m", () => {
+    const args = buildAgyArgs({ prompt: "x", tier: "hydrogen-4-med" });
+    expect(args).toContain("Gemini 4 Hydrogen (Medium)");
     expect(args).toContain("15m");
   });
 
-  test("flash-3.8-med is distinct from flash-3.8-hi and flash-3.8-lo", () => {
-    const medArgs = buildAgyArgs({ prompt: "x", tier: "flash-3.8-med" });
-    const hiArgs = buildAgyArgs({ prompt: "x", tier: "flash-3.8-hi" });
-    const loArgs = buildAgyArgs({ prompt: "x", tier: "flash-3.8-lo" });
-    expect(medArgs).toContain("Gemini 3.8 Flash (Medium)");
-    expect(hiArgs).toContain("Gemini 3.8 Flash (High)");
-    expect(loArgs).toContain("Gemini 3.8 Flash (Low)");
-    expect(medArgs).not.toContain("Gemini 3.8 Flash (High)");
-    expect(medArgs).not.toContain("Gemini 3.8 Flash (Low)");
-    expect(hiArgs).not.toContain("Gemini 3.8 Flash (Medium)");
-    expect(loArgs).not.toContain("Gemini 3.8 Flash (Medium)");
+  test("hydrogen-4-med is distinct from hydrogen-4-hi and hydrogen-4-lo", () => {
+    const medArgs = buildAgyArgs({ prompt: "x", tier: "hydrogen-4-med" });
+    const hiArgs = buildAgyArgs({ prompt: "x", tier: "hydrogen-4-hi" });
+    const loArgs = buildAgyArgs({ prompt: "x", tier: "hydrogen-4-lo" });
+    expect(medArgs).toContain("Gemini 4 Hydrogen (Medium)");
+    expect(hiArgs).toContain("Gemini 4 Hydrogen (High)");
+    expect(loArgs).toContain("Gemini 4 Hydrogen (Low)");
+    expect(medArgs).not.toContain("Gemini 4 Hydrogen (High)");
+    expect(medArgs).not.toContain("Gemini 4 Hydrogen (Low)");
+    expect(hiArgs).not.toContain("Gemini 4 Hydrogen (Medium)");
+    expect(loArgs).not.toContain("Gemini 4 Hydrogen (Medium)");
   });
 
-  // ---- argon-4 family: mapping, 15m default, distinctness, overrides (paid Pro & Ultra upstream) ----
+  // ---- carbon-4 family: mapping, 15m default, distinctness, overrides (paid Pro & Ultra upstream) ----
 
-  test("argon-4-hi maps to Gemini 4 Argon (High) and defaults timeout to 15m", () => {
-    const args = buildAgyArgs({ prompt: "x", tier: "argon-4-hi" });
-    expect(args).toContain("Gemini 4 Argon (High)");
+  test("carbon-4-hi maps to Gemini 4 Carbon (High) and defaults timeout to 15m", () => {
+    const args = buildAgyArgs({ prompt: "x", tier: "carbon-4-hi" });
+    expect(args).toContain("Gemini 4 Carbon (High)");
     expect(args).toContain("15m");
   });
 
-  test("argon-4-med maps to Gemini 4 Argon (Medium) and defaults timeout to 15m", () => {
-    const args = buildAgyArgs({ prompt: "x", tier: "argon-4-med" });
-    expect(args).toContain("Gemini 4 Argon (Medium)");
+  test("carbon-4-med maps to Gemini 4 Carbon (Medium) and defaults timeout to 15m", () => {
+    const args = buildAgyArgs({ prompt: "x", tier: "carbon-4-med" });
+    expect(args).toContain("Gemini 4 Carbon (Medium)");
     expect(args).toContain("15m");
   });
 
-  test("argon-4-lo maps to Gemini 4 Argon (Low) and defaults timeout to 15m", () => {
-    const args = buildAgyArgs({ prompt: "x", tier: "argon-4-lo" });
-    expect(args).toContain("Gemini 4 Argon (Low)");
+  test("carbon-4-lo maps to Gemini 4 Carbon (Low) and defaults timeout to 15m", () => {
+    const args = buildAgyArgs({ prompt: "x", tier: "carbon-4-lo" });
+    expect(args).toContain("Gemini 4 Carbon (Low)");
     expect(args).toContain("15m");
   });
 
-  test("argon-4 tiers are pairwise distinct", () => {
-    const hiArgs = buildAgyArgs({ prompt: "x", tier: "argon-4-hi" });
-    const medArgs = buildAgyArgs({ prompt: "x", tier: "argon-4-med" });
-    const loArgs = buildAgyArgs({ prompt: "x", tier: "argon-4-lo" });
-    expect(hiArgs).toContain("Gemini 4 Argon (High)");
-    expect(medArgs).toContain("Gemini 4 Argon (Medium)");
-    expect(loArgs).toContain("Gemini 4 Argon (Low)");
-    expect(hiArgs).not.toContain("Gemini 4 Argon (Medium)");
-    expect(medArgs).not.toContain("Gemini 4 Argon (High)");
-    expect(loArgs).not.toContain("Gemini 4 Argon (High)");
+  test("carbon-4 tiers are pairwise distinct", () => {
+    const hiArgs = buildAgyArgs({ prompt: "x", tier: "carbon-4-hi" });
+    const medArgs = buildAgyArgs({ prompt: "x", tier: "carbon-4-med" });
+    const loArgs = buildAgyArgs({ prompt: "x", tier: "carbon-4-lo" });
+    expect(hiArgs).toContain("Gemini 4 Carbon (High)");
+    expect(medArgs).toContain("Gemini 4 Carbon (Medium)");
+    expect(loArgs).toContain("Gemini 4 Carbon (Low)");
+    expect(hiArgs).not.toContain("Gemini 4 Carbon (Medium)");
+    expect(medArgs).not.toContain("Gemini 4 Carbon (High)");
+    expect(loArgs).not.toContain("Gemini 4 Carbon (High)");
   });
 
-  test("argon-4-lo with explicit timeout uses the explicit value, not the 15m default", () => {
-    const args = buildAgyArgs({ prompt: "x", tier: "argon-4-lo", timeout: "5m" });
+  test("carbon-4-lo with explicit timeout uses the explicit value, not the 15m default", () => {
+    const args = buildAgyArgs({ prompt: "x", tier: "carbon-4-lo", timeout: "5m" });
     expect(args).toContain("5m");
     expect(args).not.toContain("15m");
   });
 
-  test("model override wins for argon-4-lo when both model and tier are set", () => {
+  test("model override wins for carbon-4-lo when both model and tier are set", () => {
     const args = buildAgyArgs({
       prompt: "x",
-      tier: "argon-4-lo",
-      model: "Custom Argon Low Override",
+      tier: "carbon-4-lo",
+      model: "Custom Carbon Low Override",
     });
-    expect(args).toContain("Custom Argon Low Override");
-    expect(args).not.toContain("Gemini 4 Argon (Low)");
+    expect(args).toContain("Custom Carbon Low Override");
+    expect(args).not.toContain("Gemini 4 Carbon (Low)");
   });
 
   test("model override wins when both model and tier are set", () => {
     const args = buildAgyArgs({
       prompt: "x",
-      tier: "flash-3.8-hi",
+      tier: "hydrogen-4-hi",
       model: "Custom Override Model",
     });
     expect(args).toContain("Custom Override Model");
-    expect(args).not.toContain("Gemini 3.8 Flash (High)");
+    expect(args).not.toContain("Gemini 4 Hydrogen (High)");
+  });
+
+  test("model-only forwarding: tier omitted, exact display label drives selection", () => {
+    // The documented escape hatch: omit tier, pass an exact display label
+    // from `agy models` via model. The default tier's label must not leak in.
+    const args = buildAgyArgs({ prompt: "x", model: "Gemini 3.8 Flash (Medium)" });
+    expect(args[args.indexOf("--model") + 1]).toBe("Gemini 3.8 Flash (Medium)");
+    expect(args).not.toContain("Gemini 4 Hydrogen (Medium)");
   });
 
   // ---- INVALID_TIER: removed / unknown tier names ----
@@ -460,6 +491,13 @@ describe("buildAgyArgs", () => {
     "flash-3.7-lo",
     "gemini-4-neon-xhigh",
     "gpt-oss-120b-medium",
+    "flash-3.8-hi",
+    "flash-3.8-med",
+    "flash-3.8-lo",
+    "argon-4-hi",
+    "argon-4-med",
+    "argon-4-lo",
+    "gpt-oss-120b-med",
   ])(
     "throws INVALID_TIER for removed tier name %s (no alias shims)",
     (removedTier) => {
@@ -553,6 +591,26 @@ describe("runAgy (injected spawn)", () => {
     // every subsequent call returns start + elapsedMs.
     Date.now = () => realNow() + (++calls >= 2 ? elapsedMs : 0);
     savedNow = realNow;
+  }
+
+  for (const yoloOptions of [{}, { yolo: false }]) {
+    test(`yolo ${"yolo" in yoloOptions ? "false" : "omitted"} never auto-approves with sandbox and host consent`, async () => {
+      let argv: string[] = [];
+      const fakeSpawn: SpawnFn = ((args: string[]) => {
+        argv = args;
+        return createFakeProc({ stdout: "OK" });
+      }) as any;
+
+      await runAgy({
+        prompt: "x",
+        sandbox: true,
+        policy: { allowYolo: true },
+        ...yoloOptions,
+      }, fakeSpawn);
+      expect(argv[0]).toBe("agy");
+      expect(argv).toContain("--sandbox");
+      expect(argv).not.toContain("--dangerously-skip-permissions");
+    });
   }
 
   test("returns stdout on success", async () => {
@@ -671,6 +729,27 @@ describe("runAgy (injected spawn)", () => {
       expect(e).toBeInstanceOf(AgyError);
       expect(e.code).toBe("MODEL_NOT_FOUND");
       expect(e.details?.exitCode).toBe(3);
+    }
+  });
+
+  test("classifies the exact agy 1.5.20 invalid-model stderr as MODEL_NOT_FOUND", async () => {
+    // Exact recorded 1.5.20 stderr (Spec line): removed tier exits 1 with this
+    // wording; the classifier must keep mapping it to MODEL_NOT_FOUND.
+    const fakeSpawn: SpawnFn = (() =>
+      createFakeProc({
+        stdout: "",
+        stderr:
+          'error: invalid model selection (--model "Gemini 3.8 Flash (Medium)" --effort ""): model Gemini 3.8 Flash (Medium) is not recognized as a known model or custom model in settings',
+        exitCode: 1,
+      })) as any;
+
+    try {
+      await runAgy({ prompt: "removed tier probe" }, fakeSpawn);
+      throw new Error("expected AgyError");
+    } catch (e: any) {
+      expect(e).toBeInstanceOf(AgyError);
+      expect(e.code).toBe("MODEL_NOT_FOUND");
+      expect(e.details?.exitCode).toBe(1);
     }
   });
 
@@ -864,8 +943,8 @@ describe("runAgy (injected spawn)", () => {
       expect(e.code).toBe("EMPTY_OUTPUT");
       expect(typeof e.details?.durationMs).toBe("number");
       expect(e.details.durationMs).toBeGreaterThanOrEqual(2_000);
-      // Omitted tier: EMPTY_OUTPUT details.model must report the 3.8 default
-      expect(e.details?.model).toBe("Gemini 3.8 Flash (Medium)");
+      // Omitted tier: EMPTY_OUTPUT details.model must report the hydrogen default
+      expect(e.details?.model).toBe("Gemini 4 Hydrogen (Medium)");
     }
   });
 
@@ -992,7 +1071,7 @@ describe("runAgy (injected spawn)", () => {
       // Pure exit-code branch — nothing on stderr.
       expect(e.code).toBe("TIMEOUT");
       expect(e.details?.exitCode).toBe(124);
-      // 15m uniform default (flash-3.8-med tier, no explicit timeout).
+      // 15m uniform default (hydrogen-4-med tier, no explicit timeout).
       expect(e.details?.timeout).toBe("15m");
       expect(typeof e.details?.durationMs).toBe("number");
       expect(e.details.durationMs).toBeGreaterThanOrEqual(7 * 60 * 1000 - 1000);

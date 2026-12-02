@@ -5,27 +5,23 @@ import type { Config, Hooks, PluginInput } from "@opencode-ai/plugin";
 import { z } from "zod";
 
 const LOCKED_TIERS = [
-  "flash-3.8-hi",
-  "flash-3.8-med",
-  "flash-3.8-lo",
   "claude-sonnet-5-5-hi",
   "claude-sonnet-5-5-med",
   "claude-sonnet-5-5-lo",
   "claude-opus-5-5-hi",
   "claude-opus-5-5-med",
   "claude-opus-5-5-lo",
-  "argon-4-hi",
-  "argon-4-med",
-  "argon-4-lo",
   "neon-4-hi",
   "neon-4-med",
   "neon-4-lo",
   "neon-4-xhigh",
+  "carbon-4-hi",
+  "carbon-4-med",
+  "carbon-4-lo",
   "hydrogen-4-hi",
   "hydrogen-4-med",
   "hydrogen-4-lo",
   "hydrogen-4-xhigh",
-  "gpt-oss-120b-med",
 ] as const;
 
 const REMOVED_TIERS = [
@@ -44,6 +40,13 @@ const REMOVED_TIERS = [
   "flash-3.7-med",
   "flash-3.7-lo",
   "gpt-oss-120b-medium",
+  "flash-3.8-hi",
+  "flash-3.8-med",
+  "flash-3.8-lo",
+  "argon-4-hi",
+  "argon-4-med",
+  "argon-4-lo",
+  "gpt-oss-120b-med",
 ] as const;
 
 /** Minimal PluginInput stub that satisfies the plugin entry without external deps. */
@@ -188,11 +191,14 @@ describe("agy tool tier schema contracts (v0.8.0)", () => {
     return unwrapped.options;
   }
 
-  test("schema accepts exactly the twenty-one versioned tiers", async () => {
+  test("schema accepts exactly the seventeen versioned tiers", async () => {
     // Given: real tool schema from plugin registration
     const schema = await tierSchema();
     const values = new Set(enumValues(schema));
-    // When / Then: exact set equality with locked public contract
+    // When / Then: exact set equality with locked public contract, plus raw
+    // lengths so duplicate or stale literals fail either check.
+    expect(LOCKED_TIERS).toHaveLength(17);
+    expect(enumValues(schema)).toHaveLength(17);
     expect(values).toEqual(new Set(LOCKED_TIERS));
     for (const t of LOCKED_TIERS) {
       expect(schema.safeParse(t).success).toBe(true);

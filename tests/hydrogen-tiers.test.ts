@@ -7,26 +7,19 @@ import { z } from "zod";
 import { AgyError, buildAgyArgs, runAgy, type SpawnFn, type Tier } from "../src/agy-runner";
 import { AGY_V2_TOOL_SCHEMA } from "../src/agy-v2";
 
-// Label expectations follow the plan's RED contract; mappings finalized against agy 1.5.12 probes (Nov 19, 2026).
+// Label expectations follow the plan's RED contract; mappings finalized against agy 1.5.20 probes (Dec 1, 2026).
 const NEW_TIERS = [
-  ["neon-4-hi", "Gemini 4 Neon (High)"],
-  ["neon-4-med", "Gemini 4 Neon (Medium)"],
-  ["neon-4-lo", "Gemini 4 Neon (Low)"],
-  ["neon-4-xhigh", "Gemini 4 Neon (XHigh)"],
-
-  ["hydrogen-4-hi", "Gemini 4 Hydrogen (High)"],
-  ["hydrogen-4-med", "Gemini 4 Hydrogen (Medium)"],
-  ["hydrogen-4-lo", "Gemini 4 Hydrogen (Low)"],
-  ["hydrogen-4-xhigh", "Gemini 4 Hydrogen (XHigh)"],
-  ["gpt-oss-120b-med", "GPT-OSS 120B (Medium)"],
+  ["carbon-4-hi", "Gemini 4 Carbon (High)"],
+  ["carbon-4-med", "Gemini 4 Carbon (Medium)"],
+  ["carbon-4-lo", "Gemini 4 Carbon (Low)"],
 ] as const;
 
 const EXPECTED_TIERS = [
-  "flash-3.8-hi", "flash-3.8-med", "flash-3.8-lo",
   "claude-sonnet-5-5-hi", "claude-sonnet-5-5-med", "claude-sonnet-5-5-lo",
   "claude-opus-5-5-hi", "claude-opus-5-5-med", "claude-opus-5-5-lo",
-  "argon-4-hi", "argon-4-med", "argon-4-lo",
-  ...NEW_TIERS.map(([tier]) => tier),
+  "neon-4-hi", "neon-4-med", "neon-4-lo", "neon-4-xhigh",
+  "carbon-4-hi", "carbon-4-med", "carbon-4-lo",
+  "hydrogen-4-hi", "hydrogen-4-med", "hydrogen-4-lo", "hydrogen-4-xhigh",
 ];
 
 function fakeContext(): PluginInput {
@@ -92,18 +85,48 @@ describe("Versioned tier contracts", () => {
     expect(args[args.indexOf("--model") + 1]).toBe(model);
   });
 
-  test("v1 schema accepts exactly the twenty-one versioned tiers", async () => {
+  test("v1 schema accepts exactly the seventeen versioned tiers", async () => {
     const { default: plugin } = await import("../src/index.ts");
     const hooks = await plugin(fakeContext());
     const schema = hooks.tool?.agy?.args.tier;
     expect(schema).toBeDefined();
     const unwrapped = schema instanceof z.ZodOptional ? schema.unwrap() : schema;
     expect(unwrapped).toBeInstanceOf(z.ZodEnum);
+    // Exact set plus raw lengths: duplicate or stale literals fail either check.
+    expect(EXPECTED_TIERS).toHaveLength(17);
+    expect((unwrapped as z.ZodEnum<any>).options).toHaveLength(17);
     expect(new Set((unwrapped as z.ZodEnum<any>).options)).toEqual(new Set(EXPECTED_TIERS));
   });
 
-  test("v2 schema accepts exactly the twenty-one versioned tiers", () => {
+  test("v2 schema accepts exactly the seventeen versioned tiers", () => {
+    // Exact set plus raw lengths: duplicate or stale literals fail either check.
+    expect(EXPECTED_TIERS).toHaveLength(17);
+    expect(AGY_V2_TOOL_SCHEMA.properties.tier.enum).toHaveLength(17);
     expect(new Set(AGY_V2_TOOL_SCHEMA.properties.tier.enum)).toEqual(new Set(EXPECTED_TIERS));
+  });
+
+  test("carbon-4-med is accepted by v1 schema, v2 schema, and the runner (pre-spawn)", async () => {
+    // Schema-layer RED contract: v1 safeParse and v2 JSON-schema enum membership.
+    const { default: plugin } = await import("../src/index.ts");
+    const hooks = await plugin(fakeContext());
+    const schema = hooks.tool?.agy?.args.tier;
+    expect(schema).toBeDefined();
+    if (!schema) throw new Error("v1 tier schema missing");
+    expect(schema.safeParse("carbon-4-med").success).toBe(true);
+    expect(AGY_V2_TOOL_SCHEMA.properties.tier.enum).toContain("carbon-4-med");
+
+    // Runner layer: the argv builder accepts and maps the tier without spawning.
+    const args = buildAgyArgs({ prompt: "x", tier: "carbon-4-med" });
+    expect(args[args.indexOf("--model") + 1]).toBe("Gemini 4 Carbon (Medium)");
+
+    // Runner layer via runAgy: acceptance is proven pre-spawn. The neverSpawn
+    // guard throws if it is ever called, so no real agy process can run here.
+    const neverSpawn: SpawnFn = (() => {
+      throw new Error("spawn must not run for carbon-acceptance");
+    }) as any;
+    await expect(runAgy({ prompt: "x", tier: "carbon-4-med" }, neverSpawn)).rejects.toThrow(
+      "spawn must not run"
+    );
   });
 
   test("MODEL_NOT_FOUND hint is neutral and directs callers to agy models", async () => {

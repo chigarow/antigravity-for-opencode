@@ -2,7 +2,9 @@
 #
 # agy-delegate.sh — standalone wrapper around the Antigravity CLI (`agy`).
 # Matches the behavior of the opencode-agy plugin, with the same review and safety caveats.
-# Supports 21 versioned tiers: flash-3.8-hi, flash-3.8-med, flash-3.8-lo, claude-sonnet-5-5-hi, claude-sonnet-5-5-med, claude-sonnet-5-5-lo, claude-opus-5-5-hi, claude-opus-5-5-med, claude-opus-5-5-lo, argon-4-hi, argon-4-med, argon-4-lo, neon-4-hi, neon-4-med, neon-4-lo, neon-4-xhigh, hydrogen-4-hi, hydrogen-4-med, hydrogen-4-lo, hydrogen-4-xhigh, and gpt-oss-120b-med (default: flash-3.8-med).
+# Supports 17 versioned tiers: claude-sonnet-5-5-hi, claude-sonnet-5-5-med, claude-sonnet-5-5-lo, claude-opus-5-5-hi, claude-opus-5-5-med, claude-opus-5-5-lo, neon-4-hi, neon-4-med, neon-4-lo, neon-4-xhigh, carbon-4-hi, carbon-4-med, carbon-4-lo, hydrogen-4-hi, hydrogen-4-med, hydrogen-4-lo, hydrogen-4-xhigh (default: hydrogen-4-med).
+# Tier is validated first, even with --model; an explicit model wins selection.
+# Omit --tier to select an exact model label with --model alone.
 # Timeout default is 15m for every tier; explicit values above 4h are clamped to 4h (enforced here, like the plugin).
 # Safety rules:
 #   - `--yolo` requires `--sandbox` AND host consent (`AGY_ALLOW_YOLO=1`).
@@ -21,7 +23,7 @@
 #
 set -euo pipefail
 
-TIER="flash-3.8-med"
+TIER="hydrogen-4-med"
 TIMEOUT=""           # normalized --timeout value, or the 15m default
 TIMEOUT_IN=""        # raw --timeout value as supplied
 EXPLICIT_TIMEOUT=0   # tracks whether --timeout was explicitly supplied
@@ -77,8 +79,8 @@ Usage: agy-delegate.sh [options] "prompt"
        echo "prompt" | agy-delegate.sh -
 
 Options:
-  -t, --tier <flash-3.8-hi|flash-3.8-med|flash-3.8-lo|claude-sonnet-5-5-hi|claude-sonnet-5-5-med|claude-sonnet-5-5-lo|claude-opus-5-5-hi|claude-opus-5-5-med|claude-opus-5-5-lo|argon-4-hi|argon-4-med|argon-4-lo|neon-4-hi|neon-4-med|neon-4-lo|neon-4-xhigh|hydrogen-4-hi|hydrogen-4-med|hydrogen-4-lo|hydrogen-4-xhigh|gpt-oss-120b-med>
-                                      Tier (default: flash-3.8-med)
+  -t, --tier <claude-sonnet-5-5-hi|claude-sonnet-5-5-med|claude-sonnet-5-5-lo|claude-opus-5-5-hi|claude-opus-5-5-med|claude-opus-5-5-lo|neon-4-hi|neon-4-med|neon-4-lo|neon-4-xhigh|carbon-4-hi|carbon-4-med|carbon-4-lo|hydrogen-4-hi|hydrogen-4-med|hydrogen-4-lo|hydrogen-4-xhigh>
+                                      Tier (default: hydrogen-4-med)
   -d, --dir <path>                  Add workspace dir; must resolve (realpath) inside the
                                     workspace root (AGY_WORKSPACE_ROOT when set, else $PWD).
                                     Missing or escaping paths are rejected (DIR_NOT_ALLOWED).
@@ -92,6 +94,9 @@ Options:
                                     or 6-64 char slug; no -, .., whitespace, quotes, /\<>)
                                     (--continue and --conversation are mutually exclusive)
   -m, --model <exact>               Wrapper-only alias for exact model name, forwarded upstream
+                                     Tier is validated first, even with --model.
+                                     When set, --model wins over the tier mapping.
+                                     Omit --tier to select an exact label with --model alone.
   -h, --help
 EOF
   exit 0
@@ -99,27 +104,23 @@ EOF
 
 model_for_tier() {
   case "$1" in
-    flash-3.8-hi)  echo "Gemini 3.8 Flash (High)" ;;
-    flash-3.8-med) echo "Gemini 3.8 Flash (Medium)" ;;
-    flash-3.8-lo)  echo "Gemini 3.8 Flash (Low)" ;;
-    claude-sonnet-5-5-hi)  echo "Claude Sonnet 5.5 (High)" ;;
+    claude-sonnet-5-5-hi) echo "Claude Sonnet 5.5 (High)" ;;
     claude-sonnet-5-5-med) echo "Claude Sonnet 5.5 (Medium)" ;;
-    claude-sonnet-5-5-lo)  echo "Claude Sonnet 5.5 (Low)" ;;
-    claude-opus-5-5-hi)  echo "Claude Opus 5.5 (High)" ;;
+    claude-sonnet-5-5-lo) echo "Claude Sonnet 5.5 (Low)" ;;
+    claude-opus-5-5-hi) echo "Claude Opus 5.5 (High)" ;;
     claude-opus-5-5-med) echo "Claude Opus 5.5 (Medium)" ;;
-    claude-opus-5-5-lo)  echo "Claude Opus 5.5 (Low)" ;;
-    argon-4-hi)  echo "Gemini 4 Argon (High)" ;;
-    argon-4-med) echo "Gemini 4 Argon (Medium)" ;;
-    argon-4-lo)  echo "Gemini 4 Argon (Low)" ;;
-    neon-4-hi)  echo "Gemini 4 Neon (High)" ;;
+    claude-opus-5-5-lo) echo "Claude Opus 5.5 (Low)" ;;
+    neon-4-hi) echo "Gemini 4 Neon (High)" ;;
     neon-4-med) echo "Gemini 4 Neon (Medium)" ;;
-    neon-4-lo)  echo "Gemini 4 Neon (Low)" ;;
+    neon-4-lo) echo "Gemini 4 Neon (Low)" ;;
     neon-4-xhigh) echo "Gemini 4 Neon (XHigh)" ;;
-    hydrogen-4-hi)  echo "Gemini 4 Hydrogen (High)" ;;
+    carbon-4-hi) echo "Gemini 4 Carbon (High)" ;;
+    carbon-4-med) echo "Gemini 4 Carbon (Medium)" ;;
+    carbon-4-lo) echo "Gemini 4 Carbon (Low)" ;;
+    hydrogen-4-hi) echo "Gemini 4 Hydrogen (High)" ;;
     hydrogen-4-med) echo "Gemini 4 Hydrogen (Medium)" ;;
-    hydrogen-4-lo)  echo "Gemini 4 Hydrogen (Low)" ;;
+    hydrogen-4-lo) echo "Gemini 4 Hydrogen (Low)" ;;
     hydrogen-4-xhigh) echo "Gemini 4 Hydrogen (XHigh)" ;;
-    gpt-oss-120b-med) echo "GPT-OSS 120B (Medium)" ;;
     *) die "unknown tier '$1'" ;;
   esac
 }
