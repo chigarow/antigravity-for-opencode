@@ -4,10 +4,10 @@ import { runAgy, AgyError, isValidConversationId, redactError, scrubSecrets } fr
 import { buildAgyToolResult, createAgyCommand, isCommandDef, upsertRegistryEntry } from "./agy-command";
 import { setupV2Plugin } from "./agy-v2";
 
-export interface UniversalAgyPlugin extends Plugin {
+export interface UniversalAgyPlugin {
   id: string;
   server: Plugin;
-  setup: (ctx: any) => Promise<void> | void;
+  setup: (ctx: any) => Promise<(() => Promise<void>) | void> | void;
 }
 
 /**
@@ -99,6 +99,13 @@ const v1Server: Plugin = async (ctx) => {
 
         async execute(args, context) {
           try {
+            const workspaceRoot =
+              process.env.AGY_WORKSPACE_ROOT ??
+              (typeof (ctx as any)?.directory === "string" && (ctx as any).directory.length > 0
+                ? (ctx as any).directory
+                : typeof (ctx as any)?.worktree === "string" && (ctx as any).worktree.length > 0
+                  ? (ctx as any).worktree
+                  : undefined);
             const result = await runAgy({
               prompt: args.prompt,
               tier: args.tier,
@@ -111,6 +118,7 @@ const v1Server: Plugin = async (ctx) => {
               conversation: args.conversation,
               model: args.model,
               signal: (context as any)?.signal,
+              ...(workspaceRoot ? { policy: { workspaceRoot } } : {}),
             });
 
             return buildAgyToolResult(args, result);
@@ -177,21 +185,16 @@ const v1Server: Plugin = async (ctx) => {
   };
 };
 
-const AgyPlugin = v1Server as UniversalAgyPlugin;
-AgyPlugin.id = "opencode-agy";
-AgyPlugin.server = v1Server;
-AgyPlugin.setup = setupV2Plugin;
+// OpenCode 2.x (including OpenChamber's built-in OpenCode 2.3.x server) validates
+// the default export with Effect Schema.Struct({ id, setup }), which requires a
+// plain object (typeof default === "object", NOT a function). OpenCode 1.19.x
+// reads the attached `server` function. Keeping the entry module's runtime export
+// surface strictly `{ default }` prevents legacy 1.x loaders from invoking extra
+// named exports as hooks.
+const AgyPlugin: UniversalAgyPlugin = {
+  id: "opencode-agy",
+  server: v1Server,
+  setup: setupV2Plugin,
+};
 
-// The entry module's runtime export surface MUST stay exactly { default }:
-// opencode 1.19.4's legacy plugin loader walks every runtime export and
-// INVOKES each distinct function export as a plugin server, pushing each
-// return value into its hooks array. Any named function export whose return
-// value is not a hooks object (setupV2Plugin -> undefined,
-// buildAgyToolResult -> a tool result, ...) becomes a bogus hook and crashes
-// the host. Programmatic consumers reach server/setup through the attached
-// properties on the default export above. Type-only exports (`export type`,
-// `export interface`) are erased by the bundler and are allowed. All
-// helpers live in src/agy-runner.ts, src/agy-command.ts and src/agy-v2.ts
-// for tests and internal use; the AGY_V2_TOOL_SCHEMA object stays in
-// src/agy-v2.ts. Guarded by tests/entry-export-surface.test.ts.
 export default AgyPlugin;

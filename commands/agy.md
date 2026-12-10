@@ -14,7 +14,8 @@ Guidelines:
 - Use `sandbox: true` for tasks that can run without full filesystem or shell access.
 - `yolo: true` requires `sandbox: true` and host consent; without both it returns `YOLO_NOT_APPROVED`. Use it only for deliberate, reviewed branch or worktree work, not as the default for merges.
 - Use `project: "<name>"` to scope the task to a specific Google Cloud project (`--project <value>`).
-- Use `continue: true` or `conversation: <id>` to resume previous agy work.
+- In OpenCode 2.x / OpenChamber, `agy` runs in the background by default (`background: true`) and returns immediately with a `sessionID`; keep working on non-overlapping tasks or end your turn and wait for the automatic `<subagent>` completion message (do not sleep, poll, or shell out to `agy` manually). Pass `background: false` only when you explicitly need to wait synchronously.
+- Use `continue: true` or `conversation: <sessionID or agy-id>` to send follow-ups to previous agy work.
 - After agy returns, you (the main agent) MUST inspect, verify, and if needed fix or iterate on the result.
 - Never assume agy output is perfect — always review diffs, run tests, etc.
 - Print-mode slash/skill expansion applies when the prompt begins with `/` or a leading newline/tab. agy has `--disable-slash-commands`, but this plugin does not expose it, so restructure the prompt if you need literal slash-prefixed content.

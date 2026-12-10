@@ -1,8 +1,10 @@
-import { spawn } from "bun";
-import { mkdtemp, chmod, rm } from "node:fs/promises";
-import { realpathSync } from "node:fs";
-import { tmpdir } from "os";
+import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
+import { mkdtemp, chmod, rm, open as fsOpen, stat as fsStat } from "node:fs/promises";
+import { existsSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import type { Readable } from "node:stream";
+import { fileURLToPath } from "node:url";
 
 export type Tier =
   | "flash-3.8-hi"
@@ -83,7 +85,7 @@ export class AgyError extends Error {
   }
 }
 
-const TIER_MODEL: Record<Tier, string> = {
+export const TIER_MODEL: Record<Tier, string> = {
   "flash-3.8-hi": "Gemini 3.8 Flash (High)",
   "flash-3.8-med": "Gemini 3.8 Flash (Medium)",
   "flash-3.8-lo": "Gemini 3.8 Flash (Low)",
@@ -134,6 +136,18 @@ const CHILD_ENV_ALLOWLIST = [
   "HTTP_PROXY",
   "HTTPS_PROXY",
   "NO_PROXY",
+  // Windows runtime / profile / shell essentials (no secrets or credentials)
+  "USERPROFILE",
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "LOCALAPPDATA",
+  "APPDATA",
+  "SYSTEMROOT",
+  "WINDIR",
+  "COMSPEC",
+  "PATHEXT",
+  "SYSTEMDRIVE",
+  "PROGRAMDATA",
 ] as const;
 
 /**
@@ -144,12 +158,39 @@ const CHILD_ENV_ALLOWLIST = [
  * business reading. Only names on {@link CHILD_ENV_ALLOWLIST} survive.
  */
 export function buildChildEnv(
-  baseEnv: Record<string, string | undefined> = process.env
+  baseEnv: Record<string, string | undefined> = process.env,
+  extraEnv?: Record<string, string | undefined>
 ): Record<string, string> {
   const env: Record<string, string> = {};
+  const isWin = process.platform === "win32";
+  let lowerMap: Map<string, string> | undefined;
   for (const name of CHILD_ENV_ALLOWLIST) {
-    const value = baseEnv[name];
+    let value = baseEnv[name];
+    if (typeof value !== "string" && isWin) {
+      if (!lowerMap) {
+        lowerMap = new Map();
+        for (const [k, v] of Object.entries(baseEnv)) {
+          if (typeof v === "string") lowerMap.set(k.toUpperCase(), v);
+        }
+      }
+      value = lowerMap.get(name);
+    }
     if (typeof value === "string") env[name] = value;
+  }
+  // Prevent `agy.exe` from spawning a detached background auto-updater child on
+  // every headless turn (which flashes a console window on Windows and adds startup churn).
+  const autoUpdatePref = baseEnv.AGY_CLI_DISABLE_AUTO_UPDATE;
+  if (autoUpdatePref === undefined || autoUpdatePref === "") {
+    env.AGY_CLI_DISABLE_AUTO_UPDATE = "1";
+  } else if (autoUpdatePref !== "0" && autoUpdatePref.toLowerCase() !== "false") {
+    env.AGY_CLI_DISABLE_AUTO_UPDATE = autoUpdatePref;
+  }
+  if (extraEnv) {
+    for (const [k, v] of Object.entries(extraEnv)) {
+      if (typeof v === "string" && k.startsWith("AGY_OPENCHAMBER_")) {
+        env[k] = v;
+      }
+    }
   }
   return env;
 }
@@ -308,7 +349,7 @@ function formatMsToDuration(ms: number): string {
  * Parse a normalized timeout string (output of normalizeTimeout) into milliseconds.
  * Accepts: "10m", "300s", "900000" (digit-only ms), or a number.
  */
-function parseTimeoutMs(timeout: string | number): number {
+export function parseTimeoutMs(timeout: string | number): number {
   if (typeof timeout === "number") return timeout;
   const s = String(timeout).trim();
   const m = s.match(/^(\d+)\s*(h|m|s|ms)$/);
@@ -329,7 +370,7 @@ function parseTimeoutMs(timeout: string | number): number {
  *   suggestedMs = max(ceil(durationMs * 1.5), ceil(parsedTimeoutMs * 2), 15m)
  * This biases toward a generous bump and a 15-minute floor.
  */
-function computeSuggestedNextTimeout(durationMs: number, used: string): string {
+export function computeSuggestedNextTimeout(durationMs: number, used: string): string {
   const parsedTimeoutMs = parseTimeoutMs(used);
   const suggestedMs = Math.max(
     Math.ceil(durationMs * 1.5),
@@ -416,11 +457,11 @@ function assertNotFlagLike(name: string, value: string | undefined): void {
 }
 
 /** The model name the caller's tier (or explicit override) resolves to. */
-function modelUsed(opts: AgyOptions): string {
+export function modelUsed(opts: AgyOptions): string {
   return opts.model ?? TIER_MODEL[opts.tier ?? "flash-3.8-med"];
 }
 
-interface PreparedAgy {
+export interface PreparedAgy {
   args: string[];
   policy: AgyPolicy;
   /** Directory the child runs in: the granted dir, else the workspace root. */
@@ -433,7 +474,7 @@ interface PreparedAgy {
  * All authority inputs (`dir`, `yolo`) are checked against the host policy
  * here, so both the argv builder and the runner share one gate.
  */
-function prepareAgy(opts: AgyOptions): PreparedAgy {
+export function prepareAgy(opts: AgyOptions): PreparedAgy {
   if (typeof opts.prompt !== "string" || opts.prompt.length === 0) {
     throw new AgyError("prompt must be a non-empty string", "INVALID_ARGUMENT");
   }
@@ -497,14 +538,229 @@ export function buildAgyArgs(opts: AgyOptions): string[] {
   return prepareAgy(opts).args;
 }
 
-export type SpawnFn = typeof spawn;
+export interface SpawnOptions {
+  stdin?: "pipe" | "ignore";
+  stdout?: "pipe" | "ignore";
+  stderr?: "pipe" | "ignore";
+  env?: Record<string, string | undefined>;
+  cwd?: string;
+}
+
+export interface SpawnedProcess {
+  pid?: number;
+  stdin: {
+    write?: (chunk: string | Uint8Array) => void;
+    end: (chunk?: string | Uint8Array) => void;
+  };
+  stdout: ReadableStream<Uint8Array>;
+  stderr: ReadableStream<Uint8Array>;
+  exited: Promise<number>;
+  kill: (signal?: NodeJS.Signals | number) => void;
+}
+
+/**
+ * Threshold above which prompts MUST be delivered via stdin (`--input-format stream-json`)
+ * instead of `-p <prompt>` on argv, preventing Windows `CreateProcessW`'s 32,767-char
+ * command-line limit (`spawn ENAMETOOLONG`) even when multiple large `<background-result>`
+ * subagent reports arrive simultaneously.
+ */
+export const STDIN_PROMPT_THRESHOLD_CHARS = 4_000;
+
+export function buildAgyStreamJsonInputLine(prompt: string): string {
+  return JSON.stringify({ event: "user", message: { role: "user", content: prompt } }) + "\n";
+}
+
+/** Removes `-p <prompt>` (or `--print <prompt>`) from an argv array when delivering prompt over stdin. */
+export function stripPromptFlagFromArgs(args: readonly string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const tok = args[i]!;
+    if (tok === "-p" || tok === "--print" || tok === "--prompt") {
+      i++; // skip paired prompt value
+      continue;
+    }
+    out.push(tok);
+  }
+  return out;
+}
+
+export type SpawnFn = (argv: string[], options?: SpawnOptions) => SpawnedProcess;
+
+function emptyReadableStream(): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.close();
+    },
+  });
+}
+
+function nodeReadableToWebStream(stream: Readable | null): ReadableStream<Uint8Array> {
+  if (!stream) return emptyReadableStream();
+  let closed = false;
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      const safeClose = () => {
+        if (closed) return;
+        closed = true;
+        try {
+          controller.close();
+        } catch {
+          // already closed or cancelled
+        }
+      };
+      stream.on("data", (chunk: Buffer | string) => {
+        if (closed) return;
+        try {
+          const bytes = typeof chunk === "string"
+            ? new TextEncoder().encode(chunk)
+            : new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+          controller.enqueue(bytes);
+        } catch {
+          closed = true;
+        }
+      });
+      stream.on("end", safeClose);
+      stream.on("close", safeClose);
+      stream.on("error", safeClose);
+    },
+    cancel() {
+      closed = true;
+      stream.destroy();
+    },
+  });
+}
+
+let cachedSilentLauncherPath: string | null | undefined;
+
+function resolveWindowsSilentLauncher(): string | null {
+  if (process.platform !== "win32") return null;
+  if (process.env.AGY_ALLOW_DESKTOP_WINDOWS === "1") return null;
+  if (cachedSilentLauncherPath !== undefined) return cachedSilentLauncherPath;
+  try {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const candidates = [
+      path.resolve(here, "..", "scripts", "agy-silent-launch.exe"),
+      path.resolve(here, "agy-silent-launch.exe"),
+    ];
+    for (const candidate of candidates) {
+      if (existsSync(candidate)) {
+        cachedSilentLauncherPath = candidate;
+        return candidate;
+      }
+    }
+  } catch {
+    // ignore resolution failures
+  }
+  cachedSilentLauncherPath = null;
+  return null;
+}
+
+/**
+ * Runtime-portable process spawner built on Node's `node:child_process`.
+ * Works identically under Node.js (OpenChamber / OpenCode 2.x) and Bun
+ * without referencing `globalThis.Bun`.
+ */
+export function defaultSpawn(argv: string[], options: SpawnOptions = {}): SpawnedProcess {
+  const [rawCommand, ...cmdArgs] = argv;
+  if (!rawCommand) {
+    throw new Error("spawn requires a non-empty argv");
+  }
+  // On Windows, wrap `agy` through our tiny GUI-subsystem hidden-desktop launcher
+  // (`scripts/agy-silent-launch.exe`) when present so neither `agy.exe` nor any
+  // child `cmd /c` hook / `conhost.exe` / MCP helper can EVER flash on screen.
+  const isAgyCommand =
+    process.platform === "win32" &&
+    (rawCommand.toLowerCase() === "agy" || rawCommand.toLowerCase() === "agy.exe");
+  const silentLauncher = isAgyCommand ? resolveWindowsSilentLauncher() : null;
+  const command = silentLauncher
+    ? silentLauncher
+    : isAgyCommand
+      ? "agy.exe"
+      : rawCommand;
+  const effectiveArgs = silentLauncher ? ["agy.exe", ...cmdArgs] : cmdArgs;
+
+  const child: ChildProcess = nodeSpawn(command, effectiveArgs, {
+    stdio: [
+      options.stdin ?? "pipe",
+      options.stdout ?? "pipe",
+      options.stderr ?? "pipe",
+    ],
+    env: options.env,
+    cwd: options.cwd,
+    shell: false,
+    windowsHide: true,
+  });
+
+  // Prevent unhandled EPIPE if the child exits before stdin.end() completes.
+  child.stdin?.on("error", () => {});
+
+  const exited = new Promise<number>((resolve, reject) => {
+    let settled = false;
+    child.once("error", (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
+    child.once("close", (code, signal) => {
+      if (settled) return;
+      settled = true;
+      if (typeof code === "number") {
+        resolve(code);
+      } else if (signal === "SIGTERM") {
+        resolve(143);
+      } else if (signal === "SIGKILL") {
+        resolve(137);
+      } else {
+        resolve(1);
+      }
+    });
+  });
+
+  return {
+    pid: child.pid,
+    stdin: {
+      write: (chunk: string | Uint8Array) => {
+        try {
+          child.stdin?.write(chunk);
+        } catch {
+          // already closed
+        }
+      },
+      end: (chunk?: string | Uint8Array) => {
+        try {
+          if (chunk !== undefined) {
+            child.stdin?.end(chunk);
+          } else {
+            child.stdin?.end();
+          }
+        } catch {
+          // already closed
+        }
+      },
+    },
+    stdout: nodeReadableToWebStream(child.stdout),
+    stderr: nodeReadableToWebStream(child.stderr),
+    exited,
+    kill: (signal?: NodeJS.Signals | number) => {
+      try {
+        if (process.platform === "win32") {
+          child.kill();
+        } else {
+          child.kill(signal);
+        }
+      } catch {
+        // already exited
+      }
+    },
+  };
+}
 
 /** Hard caps on what a chatty (or hostile) child can make the host buffer. */
 export const MAX_STDOUT_BYTES = 100_000;
 /** Cap on the stderr copy surfaced to callers; classification captures more. */
 export const MAX_STDERR_BYTES = 2_000;
 /** Bounded stderr capture kept in memory for error classification only. */
-const MAX_STDERR_CAPTURE_BYTES = 64_000;
+export const MAX_STDERR_CAPTURE_BYTES = 64_000;
 
 /** How long a terminated child gets to exit before SIGKILL. */
 const KILL_GRACE_MS = 2_000;
@@ -517,7 +773,7 @@ const KILL_GRACE_MS = 2_000;
  * cancelled as soon as the child is observed to exit, so a child that
  * honoured SIGTERM is never SIGKILLed (PID/group reuse hazard).
  */
-function terminateChild(proc: any): void {
+export function terminateChild(proc: any): void {
   const signal = (sig: NodeJS.Signals) => {
     try {
       proc.kill(sig);
@@ -541,7 +797,7 @@ function terminateChild(proc: any): void {
  * Read a child stream into a bounded buffer, draining (and counting) the
  * rest so the child never blocks on a full pipe.
  */
-async function readCapped(
+export async function readCapped(
   stream: ReadableStream<Uint8Array>,
   max: number
 ): Promise<{ text: string; dropped: number }> {
@@ -579,17 +835,27 @@ async function readCapped(
  * ponytail: the marker counts chars of the captured decode, not raw stream
  * bytes; switch to a byte count if precision ever matters.
  */
-function truncateForDisplay(text: string, maxChars: number): string {
+export function truncateForDisplay(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text;
   return `${text.slice(0, maxChars)}\n... [truncated ${text.length - maxChars} chars]`;
 }
 
+export function isSpawnNotFoundError(err: unknown): boolean {
+  return (
+    (typeof err === "object" && err !== null && (err as any).code === "ENOENT") ||
+    String(err).toLowerCase().includes("not found")
+  );
+}
+
 export async function runAgy(
   opts: AgyOptions,
-  spawnFn: SpawnFn = spawn
+  spawnFn: SpawnFn = defaultSpawn
 ): Promise<AgyResult> {
   const prepared = prepareAgy(opts);
-  const args = prepared.args;
+  const useStdinStreamJson = opts.prompt.length >= STDIN_PROMPT_THRESHOLD_CHARS;
+  const args = useStdinStreamJson
+    ? [...stripPromptFlagFromArgs(prepared.args), "--input-format", "stream-json", "--output-format", "stream-json"]
+    : [...prepared.args];
   const start = Date.now();
   const requestedConvId = opts.conversation;
 
@@ -605,7 +871,7 @@ export async function runAgy(
     await chmod(logDir, 0o700);
     const logFile = path.join(logDir, "agy.log");
     args.push("--log-file", logFile);
-    let proc;
+    let proc: SpawnedProcess;
     try {
       proc = spawnFn(["agy", ...args], {
         stdin: "pipe",
@@ -614,8 +880,8 @@ export async function runAgy(
         env: buildChildEnv(),
         cwd: prepared.cwd,
       });
-    } catch (err: any) {
-      if (err?.code === "ENOENT" || String(err).toLowerCase().includes("not found")) {
+    } catch (err: unknown) {
+      if (isSpawnNotFoundError(err)) {
         throw new AgyError(
           "agy CLI not found on PATH",
           "AGY_NOT_FOUND",
@@ -648,25 +914,90 @@ export async function runAgy(
     }, parseTimeoutMs(prepared.timeout) + 1_000);
     hostTimer.unref?.();
 
-    proc.stdin.end();
+    if (useStdinStreamJson) {
+      const payload = buildAgyStreamJsonInputLine(opts.prompt);
+      if (typeof proc.stdin.write === "function") {
+        proc.stdin.write(payload);
+        proc.stdin.end();
+      } else {
+        proc.stdin.end(payload);
+      }
+    } else {
+      proc.stdin.end();
+    }
 
-    const [out, err, exit] = await Promise.all([
-      readCapped(proc.stdout, MAX_STDOUT_BYTES),
-      readCapped(proc.stderr, MAX_STDERR_CAPTURE_BYTES),
-      proc.exited,
-    ]);
+    let out: { text: string; dropped: number };
+    let err: { text: string; dropped: number };
+    let exit: number;
+    try {
+      [out, err, exit] = await Promise.all([
+        readCapped(proc.stdout, MAX_STDOUT_BYTES),
+        readCapped(proc.stderr, MAX_STDERR_CAPTURE_BYTES),
+        proc.exited,
+      ]);
+    } catch (spawnErr: unknown) {
+      if (isSpawnNotFoundError(spawnErr)) {
+        throw new AgyError(
+          "agy CLI not found on PATH",
+          "AGY_NOT_FOUND",
+          {
+            original: scrubSecrets(String(spawnErr)),
+            durationMs: Date.now() - start,
+            ...convIdField(requestedConvId),
+          }
+        );
+      }
+      throw spawnErr;
+    }
 
     const durationMs = Date.now() - start;
-    const stdoutText = out.dropped > 0 ? `${out.text}\n... [truncated ${out.dropped} bytes]` : out.text;
+    let rawStdout = out.dropped > 0 ? `${out.text}\n... [truncated ${out.dropped} bytes]` : out.text;
+    let streamResultConvId: string | undefined;
+    let streamResultError: string | undefined;
+    if (useStdinStreamJson && out.text.trim()) {
+      const textDeltas: string[] = [];
+      let finalResponse: string | undefined;
+      for (const line of out.text.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("{")) continue;
+        try {
+          const ev = JSON.parse(trimmed);
+          if (typeof ev?.conversation_id === "string" && isValidConversationId(ev.conversation_id)) {
+            streamResultConvId = ev.conversation_id;
+          }
+          if (ev?.event === "step_update" && typeof ev?.step_update?.text_delta === "string") {
+            textDeltas.push(ev.step_update.text_delta);
+          } else if (ev?.event === "result" && ev.result && typeof ev.result === "object") {
+            if (typeof ev.result.conversation_id === "string" && isValidConversationId(ev.result.conversation_id)) {
+              streamResultConvId = ev.result.conversation_id;
+            }
+            if (typeof ev.result.response === "string" && ev.result.response.length > 0) {
+              finalResponse = ev.result.response;
+            }
+            if (typeof ev.result.error === "string" && ev.result.error.length > 0) {
+              streamResultError = ev.result.error;
+            }
+          }
+        } catch {
+          // ignore non-JSON lines
+        }
+      }
+      if (finalResponse !== undefined) {
+        rawStdout = finalResponse;
+      } else if (textDeltas.length > 0) {
+        rawStdout = textDeltas.join("");
+      }
+    }
+    const stdoutText = rawStdout;
     // Classification runs on the full capture; the surfaced copy is capped
     // and carries an explicit truncation marker when it was cut.
-    const stderrRaw = err.text;
+    const stderrRaw = [err.text, streamResultError ?? ""].filter(Boolean).join("\n");
     const stderrText = truncateForDisplay(stderrRaw, MAX_STDERR_BYTES);
 
     // Best-effort: read the temp log and pull the conversation ID. The log
     // may be missing (e.g. spawn-ENOENT path, or agy never wrote anything)
     // — treat that as "no ID extracted" and keep moving.
-    const extractedConvId = await readConvIdFromLog(logFile);
+    const extractedConvId = streamResultConvId || (await readConvIdFromLog(logFile));
     const convId = requestedConvId || extractedConvId;
 
     // The budget agy actually saw, echoed on every error from a real spawn
@@ -757,7 +1088,7 @@ export async function runAgy(
  * Build a `{ conversationId: <id> }` object to spread into a details record.
  * Returns `{}` when no ID is known so callers can spread unconditionally.
  */
-function convIdField(convId: string | undefined): Record<string, unknown> {
+export function convIdField(convId: string | undefined): Record<string, unknown> {
   return convId ? { conversationId: convId } : {};
 }
 
@@ -768,25 +1099,89 @@ function convIdField(convId: string | undefined): Record<string, unknown> {
  */
 const LOG_TAIL_BYTES = 65_536;
 
-async function readConvIdFromLog(logFile: string): Promise<string | undefined> {
+export async function readConvIdFromLog(logFile: string): Promise<string | undefined> {
+  let fh;
   try {
-    const file = Bun.file(logFile);
-    const size = file.size;
-    const start = Math.max(0, size - LOG_TAIL_BYTES);
-    const content = await file.slice(start, size).text();
+    const info = await fsStat(logFile);
+    const size = info.size;
+    if (size <= 0) return undefined;
+    const len = Math.min(size, LOG_TAIL_BYTES);
+    const start = Math.max(0, size - len);
+    fh = await fsOpen(logFile, "r");
+    const buf = Buffer.allocUnsafe(len);
+    const { bytesRead } = await fh.read(buf, 0, len, start);
+    const content = buf.subarray(0, bytesRead).toString("utf8");
     return parseConversationIdFromLog(content);
   } catch {
     return undefined;
+  } finally {
+    await fh?.close().catch(() => {});
   }
 }
 
-function classifyError(stderr: string, exitCode: number): AgyError | null {
+/**
+ * Best-effort parser for quota / rate-limit reset hints in `agy` error text
+ * (e.g. "resets in 4h 12m 30s", "reset after 45m", "retry after 120s", or an ISO timestamp).
+ */
+export function parseQuotaResetHint(text: string): { retryAfterSeconds?: number; resetsAt?: string } {
+  if (!text) return {};
+  const isoMatch = text.match(/\b(20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))\b/);
+  if (isoMatch) {
+    const ms = Date.parse(isoMatch[1]!);
+    if (Number.isFinite(ms) && ms > Date.now()) {
+      return {
+        resetsAt: new Date(ms).toISOString(),
+        retryAfterSeconds: Math.max(1, Math.ceil((ms - Date.now()) / 1_000)),
+      };
+    }
+  }
+
+  const compoundMatch = text.match(
+    /(?:resets?\s+(?:in|after)|retry[-_\s]+after|try\s+again\s+in|wait)\s+(?:(\d+)\s*d(?:ays?)?\s*)?(?:(\d+)\s*h(?:ours?|rs?)?\s*)?(?:(\d+)\s*m(?:in(?:utes?|s)?)?\s*)?(?:(\d+)\s*s(?:ec(?:onds?|s)?)?)?/i
+  );
+  if (compoundMatch && (compoundMatch[1] || compoundMatch[2] || compoundMatch[3] || compoundMatch[4])) {
+    const days = Number(compoundMatch[1] || 0);
+    const hours = Number(compoundMatch[2] || 0);
+    const mins = Number(compoundMatch[3] || 0);
+    const secs = Number(compoundMatch[4] || 0);
+    const totalSeconds = days * 86_400 + hours * 3_600 + mins * 60 + secs;
+    if (totalSeconds > 0 && Number.isFinite(totalSeconds)) {
+      return {
+        retryAfterSeconds: totalSeconds,
+        resetsAt: new Date(Date.now() + totalSeconds * 1_000).toISOString(),
+      };
+    }
+  }
+  return {};
+}
+
+export function classifyError(stderr: string, exitCode: number): AgyError | null {
   if (exitCode === 124 || exitCode === 143) {
     return new AgyError("agy print timeout", "TIMEOUT", { exitCode });
   }
   const blob = (stderr || "").toLowerCase();
-  if (blob.includes("quota") || blob.includes("rate limit") || blob.includes("resource exhausted")) {
-    return new AgyError("agy quota or rate limit exceeded", "QUOTA_EXHAUSTED", { exitCode });
+  if (
+    blob.includes("quota") ||
+    blob.includes("rate limit") ||
+    blob.includes("rate_limit") ||
+    blob.includes("too many requests") ||
+    blob.includes("resource exhausted") ||
+    blob.includes("resource_exhausted") ||
+    blob.includes("model_capacity_exhausted") ||
+    blob.includes("exhausted your capacity") ||
+    blob.includes("capacity exhausted") ||
+    blob.includes("usage limit") ||
+    blob.includes("credit limit") ||
+    blob.includes("insufficient_quota")
+  ) {
+    const resetHint = parseQuotaResetHint(stderr || "");
+    const rawDetail = scrubSecrets(truncateForDisplay((stderr || "").trim(), 500));
+    return new AgyError("agy quota or rate limit exceeded", "QUOTA_EXHAUSTED", {
+      exitCode,
+      ...(rawDetail ? { rawMessage: rawDetail } : {}),
+      ...(resetHint.retryAfterSeconds !== undefined ? { retryAfterSeconds: resetHint.retryAfterSeconds } : {}),
+      ...(resetHint.resetsAt !== undefined ? { resetsAt: resetHint.resetsAt } : {}),
+    });
   }
   if (blob.includes("unauthenticated") || blob.includes("unauthorized") || blob.includes("sign in") || blob.includes("authenticate")) {
     return new AgyError("agy not authenticated — run `agy` once interactively", "AUTH_REQUIRED", { exitCode });
@@ -796,8 +1191,8 @@ function classifyError(stderr: string, exitCode: number): AgyError | null {
   }
   if (
     blob.includes("is not recognized as a known model") ||
-    blob.includes("available models") ||
-    blob.includes("agy_error")
+    blob.includes("invalid model selection") ||
+    blob.includes("unknown model")
   ) {
     return new AgyError(
       "agy model not found: requested model is unavailable in this environment",

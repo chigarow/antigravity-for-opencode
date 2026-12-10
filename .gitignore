@@ -3,6 +3,7 @@ node_modules/
 
 # Build output
 dist/
+scripts/agy-silent-launch.exe
 
 # Local history / session data
 .history/

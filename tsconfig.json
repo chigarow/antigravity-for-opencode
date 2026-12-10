@@ -13,7 +13,7 @@
     "declarationMap": true,
     "sourceMap": true,
     "lib": ["ESNext"],
-    "types": ["bun"]
+    "types": ["node"]
   },
   "include": ["src/**/*"],
   "exclude": ["node_modules", "dist", "tests"]

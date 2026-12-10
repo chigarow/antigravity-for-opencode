@@ -9,6 +9,10 @@
     ".": {
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
+    },
+    "./server": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
     }
   },
   "files": [
@@ -40,14 +44,17 @@
     "headless"
   ],
   "scripts": {
-    "build": "bun build ./src/index.ts --outdir ./dist --target bun --format esm",
+    "build": "node scripts/build.mjs",
     "build:types": "tsc --emitDeclarationOnly",
-    "build:all": "bun run clean && bun run build && bun run build:types",
-    "test": "bun test",
+    "build:all": "npm run clean && npm run build && npm run build:types",
+    "test": "node --test tests/node-*.test.mjs",
+    "test:bun": "bun test",
     "test:watch": "bun test --watch",
     "typecheck": "tsc --noEmit",
-    "clean": "rm -rf dist",
-    "prepublishOnly": "bun run typecheck && bun test && bun run build:all"
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "install:agy-bridge": "node scripts/install-agy-bridge.mjs",
+    "prepare": "node scripts/build.mjs",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build:all"
   },
   "peerDependencies": {
     "@opencode-ai/plugin": "^1.17.9 || ^1.18.0",
@@ -64,6 +71,8 @@
   "devDependencies": {
     "@opencode-ai/plugin": "^1.17.9",
     "@types/bun": "1.3.14",
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.25.0",
     "typescript": "^5.5.0"
   },
   "opencode": {

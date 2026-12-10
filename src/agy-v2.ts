@@ -1,5 +1,20 @@
-import { runAgy, AgyError, isValidConversationId, redactError, scrubSecrets, type AgyResult } from "./agy-runner";
+import {
+  runAgy,
+  prepareAgy,
+  modelUsed,
+  AgyError,
+  isValidConversationId,
+  redactError,
+  scrubSecrets,
+  type AgyOptions,
+  type AgyResult,
+} from "./agy-runner";
 import { createAgyCommand, upsertRegistryEntry } from "./agy-command";
+import {
+  createAgySessionBridge,
+  resolvePluginPolicy,
+  type AgySessionBridgeDeps,
+} from "./agy-session";
 import agySkillMarkdown from "../skills/opencode-agy/SKILL.md";
 
 /**
@@ -78,12 +93,21 @@ export const AGY_V2_TOOL_SCHEMA = {
     },
     conversation: {
       type: "string",
-      description: "Resume a specific agy conversation by ID (--conversation <id>).",
+      description:
+        "Resume a specific agy conversation or OpenCode agy child session by ID (`ses_...` or agy conversation UUID).",
     },
     model: {
       type: "string",
       description:
         "Exact model name override (advanced / future-proof). Example: 'Claude Sonnet 5.5 (High)'.",
+    },
+    background: {
+      type: "boolean",
+      description:
+        "Run the agy subagent asynchronously in the background (default: true in OpenCode 2.x / OpenChamber). " +
+        "When true, the tool returns immediately with the child sessionID so you can continue working or launch parallel subagents, " +
+        "and OpenCode automatically delivers a `<subagent>` completion message when it finishes. " +
+        "Set background: false only if you explicitly need to block until agy finishes.",
     },
   },
   required: ["prompt"],
@@ -95,9 +119,39 @@ export interface AgyV2ToolResult {
   metadata?: Record<string, any>;
 }
 
+export function buildAgyBackgroundToolResult(
+  sessionID: string,
+  args: Record<string, any> = {}
+): AgyV2ToolResult {
+  const tier = args.tier ?? "flash-3.8-med";
+  const displayModel = modelUsed({ prompt: args.prompt ?? "", tier: args.tier, model: args.model });
+  const content = [
+    `The agy subagent is working in the background (sessionID: ${sessionID}, tier: ${tier}, model: ${displayModel}). You will receive a <background-result> (<subagent>) message when it goes idle, fails, or is stopped.`,
+    `DO NOT sleep, poll, stand by, end your turn waiting for it, shell out to \`agy\` directly, or duplicate this subagent's work.`,
+    `Immediately launch any remaining parallel subagents required by your instructions/Goal and continue doing substantive non-overlapping engineering work yourself.`,
+    `To send it follow-ups or continue the same agy conversation later, call \`agy\` again with \`conversation: "${sessionID}"\`.`,
+  ].join("\n");
+
+  return {
+    content,
+    metadata: {
+      sessionID,
+      status: "running",
+      background: true,
+      tier,
+      model: displayModel,
+      tool: "agy",
+      sandbox: !!args.sandbox,
+      yolo: !!args.yolo,
+      resumed: !!(args.continue || args.conversation),
+    },
+  };
+}
+
 export function buildAgyV2ToolResult(
   result: AgyResult | undefined,
-  args: Record<string, any> = {}
+  args: Record<string, any> = {},
+  sessionID?: string
 ): AgyV2ToolResult {
   if (!result) {
     return {
@@ -115,6 +169,7 @@ export function buildAgyV2ToolResult(
     `tier: ${args.tier ?? "flash-3.8-med"}`,
     `duration: ${result.durationMs}ms`,
     `exit: ${result.exitCode}`,
+    sessionID ? `session: ${sessionID}` : "",
     args.sandbox ? `sandbox: true` : "",
     (args.continue || args.conversation) ? `resumed: true` : "",
     (args.yolo && args.sandbox)
@@ -136,6 +191,7 @@ export function buildAgyV2ToolResult(
       yolo: !!args.yolo,
       resumed: !!(args.continue || args.conversation),
       ...(result.conversationId ? { conversationId: result.conversationId } : {}),
+      ...(sessionID ? { sessionID } : {}),
     },
   };
 }
@@ -147,6 +203,10 @@ function formatV2Error(err: unknown): AgyV2ToolResult {
     const convId = isValidConversationId(err.details?.conversationId)
       ? err.details.conversationId
       : undefined;
+    const sessionID =
+      typeof err.details?.sessionID === "string" && err.details.sessionID.length > 0
+        ? err.details.sessionID
+        : undefined;
     const resumeHint = convId
       ? `\nTo resume this exact conversation: pass conversation: "${convId}" (or --continue) together with a higher timeout (see details.suggestedNextTimeout) if available.`
       : "";
@@ -167,6 +227,7 @@ function formatV2Error(err: unknown): AgyV2ToolResult {
         code: err.code,
         details: err.details,
         ...(convId ? { conversationId: convId } : {}),
+        ...(sessionID ? { sessionID } : {}),
       },
     };
   }
@@ -251,8 +312,13 @@ async function registerAgySkill(ctx: any): Promise<void> {
   }
 }
 
-export async function setupV2Plugin(ctx: any): Promise<void> {
+export async function setupV2Plugin(
+  ctx: any,
+  deps?: AgySessionBridgeDeps
+): Promise<(() => Promise<void>) | void> {
   if (!ctx || typeof ctx !== "object") return;
+
+  const sessionBridge = await createAgySessionBridge(ctx, deps);
 
   if (typeof ctx.tool?.transform === "function") {
     await ctx.tool.transform((editor: any) => {
@@ -260,9 +326,13 @@ export async function setupV2Plugin(ctx: any): Promise<void> {
         name: "agy",
         description:
           "Delegate a well-scoped task to Antigravity (agy / Gemini) in headless mode. " +
+          "Runs as a live background subagent child session by default (`background: true` in OpenCode 2.x / OpenChamber): " +
+          "the call returns immediately with a `sessionID` so you can keep working or launch parallel subagents, " +
+          "and OpenCode automatically sends a `<subagent>` message when it finishes — do NOT sleep, poll, or shell out to `agy` manually. " +
+          "Set `background: false` only when you explicitly need to block until completion. " +
           "Best for bulk work, scaffolding, tests, research, or cross-model verification. " +
           "The main agent MUST verify the result. " +
-          "Supports resume (`continue` / `conversation`) and `--sandbox` for safer tool use. " +
+          "Supports resume (`continue` / `conversation` with either an OpenCode child `sessionID` or an agy conversation ID) and `--sandbox` for safer tool use. " +
           "`dir` is confined to the workspace root; for local file analysis (PDF, PNG, images) set `dir` to the file's directory inside that root. " +
           "`yolo: true` additionally requires `sandbox: true` and host consent; it auto-approves every tool inside agy. " +
           "`sandbox: true` is compatible with file reads (restricts only terminal commands).",
@@ -271,7 +341,15 @@ export async function setupV2Plugin(ctx: any): Promise<void> {
         parameters: AGY_V2_TOOL_SCHEMA,
         execute: async (args: any, context?: any) => {
           try {
-            const result = await runAgy({
+            if (args.background !== undefined && typeof args.background !== "boolean") {
+              throw new AgyError(
+                `background must be a boolean, received ${JSON.stringify(args.background)}`,
+                "INVALID_ARGUMENT",
+                { argument: "background" }
+              );
+            }
+
+            const opts: AgyOptions = {
               prompt: args.prompt,
               tier: args.tier,
               dir: args.dir,
@@ -283,7 +361,24 @@ export async function setupV2Plugin(ctx: any): Promise<void> {
               conversation: args.conversation,
               model: args.model,
               signal: context?.signal,
-            });
+              policy: resolvePluginPolicy(ctx),
+            };
+
+            // Validate arguments and host policy before creating any child session.
+            prepareAgy(opts);
+
+            if (sessionBridge.enabled && typeof context?.sessionID === "string" && context.sessionID.length > 0) {
+              const background = args.background !== false;
+              const bridged = await sessionBridge.runInChildSession(opts, context, { background });
+              if (bridged) {
+                if (bridged.background) {
+                  return buildAgyBackgroundToolResult(bridged.sessionID, args);
+                }
+                return buildAgyV2ToolResult(bridged.result, args, bridged.sessionID);
+              }
+            }
+
+            const result = await runAgy(opts, deps?.spawnFn);
             return buildAgyV2ToolResult(result, args);
           } catch (err: unknown) {
             return formatV2Error(err);
@@ -300,9 +395,24 @@ export async function setupV2Plugin(ctx: any): Promise<void> {
         name: "agy",
         description: cmd.description,
         template: cmd.template,
+        execute: async (req: any) => {
+          if (typeof ctx.session?.prompt !== "function" || !req?.sessionID) return;
+          const argText = typeof req?.prompt?.text === "string" ? req.prompt.text.trim() : "";
+          const expanded = cmd.template.replaceAll("$ARGUMENTS", () => argText);
+          await ctx.session.prompt({
+            ...(req.prompt ?? {}),
+            sessionID: req.sessionID,
+            text: expanded,
+            ...(req.delivery !== undefined ? { delivery: req.delivery } : {}),
+          });
+        },
       }, defined);
     });
   }
 
   await registerAgySkill(ctx);
+
+  return async () => {
+    await sessionBridge.close();
+  };
 }
