@@ -5,7 +5,7 @@ description: Driving the `agy` tool from the opencode-agy plugin, which runs the
 
 # opencode-agy
 
-`agy` is a single tool that spawns the Antigravity CLI in headless mode. It is a **cold process**: it sees no chat history, no memory of earlier calls, and only the directory you hand it. Every call returns text plus metadata. agy-side failures come back as `AGY_ERROR [CODE]` instead of crashing you.
+`agy` is a single tool that spawns the Antigravity CLI in headless mode as a live child sub-agent session. In OpenCode 2.x / OpenChamber it runs **in the background by default** (`background: true`): the tool call returns immediately with a `sessionID`, you stay free to work on non-overlapping tasks or launch parallel `agy` runs, and OpenCode automatically delivers a `<subagent>` message when the child finishes, fails, or is stopped. Do not sleep, poll, or shell out to `agy` manually; pass `background: false` only if you explicitly need to block until completion. Each fresh run starts cold (no parent chat history); pass `conversation: "<sessionID>"` to send follow-ups to an existing child session.
 
 Nothing agy produces is verified. Reading, diffing, and testing the result is your job, not agy's.
 
@@ -39,8 +39,9 @@ agy starts from zero, so the prompt must stand alone:
 | `yolo` | `--dangerously-skip-permissions`. Needs `sandbox: true` and host `AGY_ALLOW_YOLO=1`, else `YOLO_NOT_APPROVED`. |
 | `sandbox` | `--sandbox`: restricts terminal commands only. File reads keep working. |
 | `continue` | Resume the latest agy conversation. Cannot be combined with `conversation`. |
-| `conversation` | Resume by ID: `ses_...`, a UUID, or a 6 to 64 char slug. |
+| `conversation` | Resume by ID: an OpenCode child `ses_...` ID, an agy UUID, or a 6 to 64 char slug. |
 | `model` | Exact model override. Values starting with `-` are rejected. `tier` is still validated first. |
+| `background` | Run asynchronously in a live background child session (default `true` in OpenCode 2.x / OpenChamber). Set `false` to block synchronously until completion. |
 
 Output caps: stdout is cut at 100,000 bytes, and stderr is shown at 2,000 chars (the plugin captures 64 KB of stderr internally, for classification only). Truncated stdout is cut at the cap and carries a `[truncated ...]` marker, so look for the marker. A suspiciously short result is something else (a denied tool, `EMPTY_OUTPUT`, an early exit), not truncation.
 
