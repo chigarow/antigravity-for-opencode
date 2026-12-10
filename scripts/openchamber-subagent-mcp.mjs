@@ -59,7 +59,7 @@ const CORE_TOOLS = [
         },
         tier: {
           type: "string",
-          description: "Optional explicit `agy` model tier (e.g. `neon-4-xhigh`, `claude-opus-5-5-hi`, `flash-3.8-hi`).",
+          description: "Optional explicit `agy` model tier (e.g. `neon-4-xhigh`, `claude-opus-5-5-hi`, `carbon-4-hi`, `hydrogen-4-med`).",
         },
         variant: {
           type: "string",

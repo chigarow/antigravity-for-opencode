@@ -58,50 +58,50 @@ describe("header / stdout separator (Wave 5.5 regression)", () => {
 });
 
 describe("buildAgyToolResult tier reporting", () => {
-  test("no tier defaults to flash-3.8-med in header, title, and metadata", () => {
+  test("no tier defaults to hydrogen-4-med in header, title, and metadata", () => {
     // Given: buildAgyToolResult called without an explicit tier
     const result = buildAgyToolResult({ prompt: "x" }, fakeResult);
 
-    // Then: all three surfaces report flash-3.8-med (new default)
-    expect(result.output).toContain("tier: flash-3.8-med");
-    expect(result.title).toBe("agy (flash-3.8-med)");
-    expect(result.metadata?.tier).toBe("flash-3.8-med");
+    // Then: all three surfaces report hydrogen-4-med (new default)
+    expect(result.output).toContain("tier: hydrogen-4-med");
+    expect(result.title).toBe("agy (hydrogen-4-med)");
+    expect(result.metadata?.tier).toBe("hydrogen-4-med");
   });
 
-  test("explicit tier flash-3.8-med propagates to header, title, and metadata", () => {
-    // Given: buildAgyToolResult called with tier: "flash-3.8-med"
+  test("explicit tier carbon-4-med propagates to header, title, and metadata", () => {
+    // Given: buildAgyToolResult called with tier: "carbon-4-med"
     const result = buildAgyToolResult(
-      { prompt: "x", tier: "flash-3.8-med" },
+      { prompt: "x", tier: "carbon-4-med" },
       fakeResult
     );
 
-    // Then: all three surfaces report flash-3.8-med (explicit tier preserved)
-    expect(result.output).toContain("tier: flash-3.8-med");
-    expect(result.title).toBe("agy (flash-3.8-med)");
-    expect(result.metadata?.tier).toBe("flash-3.8-med");
+    // Then: all three surfaces report carbon-4-med (explicit tier preserved)
+    expect(result.output).toContain("tier: carbon-4-med");
+    expect(result.title).toBe("agy (carbon-4-med)");
+    expect(result.metadata?.tier).toBe("carbon-4-med");
   });
 
-  test("explicit tier flash-3.8-hi propagates to header, title, and metadata", () => {
-    // Given: buildAgyToolResult called with tier: "flash-3.8-hi"
+  test("explicit tier carbon-4-hi propagates to header, title, and metadata", () => {
+    // Given: buildAgyToolResult called with tier: "carbon-4-hi"
     const result = buildAgyToolResult(
-      { prompt: "x", tier: "flash-3.8-hi" },
+      { prompt: "x", tier: "carbon-4-hi" },
       fakeResult
     );
 
     // Then: all three surfaces reflect the explicit tier
-    expect(result.output).toContain("tier: flash-3.8-hi");
-    expect(result.title).toBe("agy (flash-3.8-hi)");
-    expect(result.metadata?.tier).toBe("flash-3.8-hi");
+    expect(result.output).toContain("tier: carbon-4-hi");
+    expect(result.title).toBe("agy (carbon-4-hi)");
+    expect(result.metadata?.tier).toBe("carbon-4-hi");
   });
 
-  test("explicit tier flash-3.8-med propagates to header, title, and metadata", () => {
+  test("explicit tier carbon-4-med propagates to header, title, and metadata", () => {
     const result = buildAgyToolResult(
-      { prompt: "x", tier: "flash-3.8-med" },
+      { prompt: "x", tier: "carbon-4-med" },
       fakeResult
     );
-    expect(result.output).toContain("tier: flash-3.8-med");
-    expect(result.title).toBe("agy (flash-3.8-med)");
-    expect(result.metadata?.tier).toBe("flash-3.8-med");
+    expect(result.output).toContain("tier: carbon-4-med");
+    expect(result.title).toBe("agy (carbon-4-med)");
+    expect(result.metadata?.tier).toBe("carbon-4-med");
   });
 
   test("explicit tier claude-sonnet-5-5-lo propagates to header, title, and metadata", () => {

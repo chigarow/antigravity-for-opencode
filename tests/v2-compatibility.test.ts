@@ -152,7 +152,7 @@ describe("Task 2: Subprocess Cancellation & V2 Adapter", () => {
 
     const toolResult = buildAgyV2ToolResult(sampleResult, {
       prompt: "hi",
-      tier: "flash-3.8-med",
+      tier: "carbon-4-med",
       sandbox: true,
       yolo: true,
     });
@@ -163,12 +163,26 @@ describe("Task 2: Subprocess Cancellation & V2 Adapter", () => {
     expect(toolResult.content).toContain("hello from agy v2");
     expect(toolResult.content).toContain("WARNING: yolo (--dangerously-skip-permissions) + sandbox both enabled");
     expect(toolResult.metadata).toBeDefined();
-    expect(toolResult.metadata?.tier).toBe("flash-3.8-med");
+    expect(toolResult.metadata?.tier).toBe("carbon-4-med");
     expect(toolResult.metadata?.durationMs).toBe(1234);
     expect(toolResult.metadata?.exitCode).toBe(0);
     expect(toolResult.metadata?.sandbox).toBe(true);
     expect(toolResult.metadata?.yolo).toBe(true);
     expect(toolResult.metadata?.conversationId).toBe("conv-123");
+  });
+
+  test("buildAgyV2ToolResult: omitted tier falls back to hydrogen-4-med in header and metadata", async () => {
+    const { buildAgyV2ToolResult } = await import("../src/agy-v2");
+
+    const toolResult = buildAgyV2ToolResult(
+      { stdout: "ok", stderr: "", exitCode: 0, durationMs: 5 },
+      { prompt: "hi" }
+    );
+
+    // The content header and metadata fall back independently (src/agy-v2.ts
+    // :115 and :131), so pin both surfaces exactly.
+    expect(toolResult.content).toMatch(/^tier: hydrogen-4-med$/m);
+    expect(toolResult.metadata?.tier).toBe("hydrogen-4-med");
   });
 
   test("buildAgyV2ToolResult: handles undefined result gracefully", async () => {

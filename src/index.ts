@@ -44,9 +44,9 @@ const v1Server: Plugin = async (ctx) => {
             .describe("The task to send to agy/Gemini. Be specific and scoped."),
 
           tier: tool.schema
-            .enum(["flash-3.8-hi", "flash-3.8-med", "flash-3.8-lo", "claude-sonnet-5-5-hi", "claude-sonnet-5-5-med", "claude-sonnet-5-5-lo", "claude-opus-5-5-hi", "claude-opus-5-5-med", "claude-opus-5-5-lo", "argon-4-hi", "argon-4-med", "argon-4-lo", "neon-4-hi", "neon-4-med", "neon-4-lo", "neon-4-xhigh", "hydrogen-4-hi", "hydrogen-4-med", "hydrogen-4-lo", "hydrogen-4-xhigh", "gpt-oss-120b-med"])
+            .enum(["claude-sonnet-5-5-hi", "claude-sonnet-5-5-med", "claude-sonnet-5-5-lo", "claude-opus-5-5-hi", "claude-opus-5-5-med", "claude-opus-5-5-lo", "neon-4-hi", "neon-4-med", "neon-4-lo", "neon-4-xhigh", "carbon-4-hi", "carbon-4-med", "carbon-4-lo", "hydrogen-4-hi", "hydrogen-4-med", "hydrogen-4-lo", "hydrogen-4-xhigh"])
             .optional()
-            .describe("Model tier. flash-3.8-med (default) = Gemini 3.8 Flash Medium (works on every account). flash-3.8-hi = Gemini 3.8 Flash High, flash-3.8-lo = cheapest Flash. claude-sonnet-5-5-hi/med/lo = Claude Sonnet 5.5 (requires a Pro or Ultra plan). claude-opus-5-5-hi/med/lo = Claude Opus 5.5 (requires a Pro or Ultra plan). argon-4-hi/med/lo = Gemini 4 Argon (requires a paid Pro or Ultra plan; trial plans excluded). neon-4-hi/med/lo/xhigh = Gemini 4 Neon (paid Pro/Ultra plans, Pro trials with eligible premium devices, or Gemini Enterprise; four effort levels including XHigh; launched Nov 18, 2026). hydrogen-4-hi/med/lo/xhigh = Gemini 4 Hydrogen (four effort levels including XHigh; run `agy models` to check availability). gpt-oss-120b-med = GPT-OSS 120B (runs on Free/Plus/Pro/Ultra plans; upstream lists a Nov 18, 2026 removal date, availability may end without notice). Gemini 3.6/3.7 Flash and 3.1 Pro tiers were removed upstream (Enterprise-only) and now return INVALID_TIER."),
+            .describe("Default hydrogen-4-med (Gemini 4 Hydrogen Medium, works on every plan). claude-*-5-5 needs paid non-trial Pro/Ultra/Enterprise. neon-4/carbon-4 need paid Pro/Ultra/Enterprise or an eligible-device Pro trial; not on Free/Plus. flash-3.8, argon-4, and gpt-oss-120b were removed upstream (Nov 30, 2026; flash/argon still exist Enterprise-only upstream): omit tier and pass an exact display label via model if your account still has one."),
 
           dir: tool.schema
             .string()
@@ -94,7 +94,7 @@ const v1Server: Plugin = async (ctx) => {
           model: tool.schema
             .string()
             .optional()
-            .describe("Exact model name override (advanced / future-proof). Example: 'Gemini 3.1 Pro (High)'."),
+            .describe("Exact model name override (advanced / future-proof). Example: 'Claude Sonnet 5.5 (High)'."),
         },
 
         async execute(args, context) {

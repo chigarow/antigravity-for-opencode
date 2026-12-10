@@ -46,13 +46,14 @@ function createRichOpenChamberHost(workspaceDir) {
       },
     ],
     ["general", { id: "general", name: "General", mode: "subagent", description: "General subagent" }],
-    ["agy", { id: "agy", name: "Antigravity", mode: "subagent", model: { providerID: "agy", id: "flash-3.8-med" } }],
+    ["agy", { id: "agy", name: "Antigravity", mode: "subagent", model: { providerID: "agy", id: "hydrogen-4-med" } }],
   ]);
 
   const models = [
     { providerID: "agy", id: "neon-4-xhigh", name: "Gemini 4 Neon (XHigh)", type: "chat" },
     { providerID: "agy", id: "claude-opus-5-5-hi", name: "Claude Opus 5.5 (High)", type: "chat" },
-    { providerID: "agy", id: "flash-3.8-med", name: "Gemini 3.8 Flash (Medium)", type: "chat" },
+    { providerID: "agy", id: "carbon-4-hi", name: "Gemini 4 Carbon (High)", type: "chat" },
+    { providerID: "agy", id: "hydrogen-4-med", name: "Gemini 4 Hydrogen (Medium)", type: "chat" },
     { providerID: "openai", id: "gpt-6.2-sol", name: "GPT-6.2 Sol", type: "chat", variants: ["high", "xhigh"] },
     {
       providerID: "alibaba-token-plan",

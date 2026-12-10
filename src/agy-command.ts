@@ -267,7 +267,7 @@ export function buildAgyToolResult(args: AgyToolArgs, result: AgyResult | undefi
   }
   const header = [
     `## agy result`,
-    `tier: ${args.tier ?? "flash-3.8-med"}`,
+    `tier: ${args.tier ?? "hydrogen-4-med"}`,
     `duration: ${result.durationMs}ms`,
     `exit: ${result.exitCode}`,
     args.sandbox ? `sandbox: true` : "",
@@ -279,10 +279,10 @@ export function buildAgyToolResult(args: AgyToolArgs, result: AgyResult | undefi
   ].filter(Boolean).join("\n");
 
   return {
-    title: `agy (${args.tier ?? "flash-3.8-med"})`,
+    title: `agy (${args.tier ?? "hydrogen-4-med"})`,
     output: header + "\n" + result.stdout,
     metadata: {
-      tier: args.tier ?? "flash-3.8-med",
+      tier: args.tier ?? "hydrogen-4-med",
       durationMs: result.durationMs,
       exitCode: result.exitCode,
       tool: "agy",

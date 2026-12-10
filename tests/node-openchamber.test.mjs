@@ -609,7 +609,7 @@ describe("OpenCode 2.3.2 / OpenChamber native sub-agent session bridge", () => {
       // Follow-up passing the OpenCode child sessionID (`ses_child_1`) must reuse ses_child_1
       // AND pass the real agy UUID (`convId`) — never `ses_child_1` — to `agy --conversation`!
       const res2 = await agyTool.execute(
-        { prompt: "Continue", conversation: "ses_child_1", tier: "flash-3.8-hi" },
+        { prompt: "Continue", conversation: "ses_child_1", tier: "carbon-4-hi" },
         { sessionID: "ses_parent_bg" }
       );
       assert.equal(res2.metadata.background, true);
@@ -776,7 +776,11 @@ describe("OpenCode 2.3.2 / OpenChamber native sub-agent session bridge", () => {
       assert.equal(prov.provider.activation, "enabled");
       assert.equal(prov.provider.package, "aisdk:opencode-agy");
       assert.ok(prov.models.has("neon-4-hi"));
-      assert.ok(prov.models.has("flash-3.8-med"));
+      assert.ok(prov.models.has("carbon-4-med"));
+      assert.ok(prov.models.has("hydrogen-4-med"));
+      assert.equal(prov.models.has("flash-3.8-med"), false);
+      assert.equal(prov.models.has("argon-4-med"), false);
+      assert.equal(prov.models.has("gpt-oss-120b-med"), false);
       assert.ok(prov.models.has("custom"));
 
       const agent = host.agents.get("agy");
@@ -858,12 +862,12 @@ describe("OpenCode 2.3.2 / OpenChamber native sub-agent session bridge", () => {
 
       // Execute turn 2 resuming the same conversation synchronously -> must reuse ses_child_1!
       const res2 = await agyTool.execute(
-        { prompt: "Follow up", conversation: convId, tier: "flash-3.8-hi", background: false },
+        { prompt: "Follow up", conversation: convId, tier: "carbon-4-hi", background: false },
         { sessionID: "ses_parent_1" }
       );
       assert.equal(res2.metadata.sessionID, "ses_child_1");
       assert.equal(host.sessions.size, 1, "resume under same parent should reuse existing child session");
-      assert.deepEqual(host.sessions.get("ses_child_1").model, { providerID: "agy", id: "flash-3.8-hi" });
+      assert.deepEqual(host.sessions.get("ses_child_1").model, { providerID: "agy", id: "carbon-4-hi" });
       assert.ok(res2.content.includes("Second turn done."));
 
       // Verify direct user reply inside the child session automatically resumes convId!

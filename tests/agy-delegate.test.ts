@@ -509,14 +509,49 @@ describe("agy-delegate.sh hardening", () => {
   // --- tiers, prompt plumbing, exit codes -------------------------------------
 
   test.each([
-    ["flash-3.8-med", "Gemini 3.8 Flash (Medium)"],
+    ["hydrogen-4-med", "Gemini 4 Hydrogen (Medium)"],
     ["claude-opus-5-5-hi", "Claude Opus 5.5 (High)"],
-    ["argon-4-lo", "Gemini 4 Argon (Low)"],
+    ["carbon-4-lo", "Gemini 4 Carbon (Low)"],
   ])("tier %s maps to model %s", async (slug, model) => {
     writeStub();
     const res = await runScript(["--tier", slug, "task"]);
     expect(res.exitCode).toBe(0);
     expect(argAfter("--model")).toBe(model);
+  });
+
+  test("omitted --tier defaults to Gemini 4 Hydrogen (Medium)", async () => {
+    writeStub();
+    const res = await runScript(["task"]);
+    expect(res.exitCode).toBe(0);
+    expect(argAfter("--model")).toBe("Gemini 4 Hydrogen (Medium)");
+  });
+
+  test("model-only exact display label is forwarded with tier omitted", async () => {
+    writeStub();
+    const model = "Enterprise Custom Model (High)";
+    const res = await runScript(["--model", model, "task"]);
+    expect(res.exitCode).toBe(0);
+    expect(argAfter("--model")).toBe(model);
+  });
+
+  test("supported tier permits an exact model override", async () => {
+    writeStub();
+    const res = await runScript(["--tier", "carbon-4-med", "--model", "Custom Model", "task"]);
+    expect(res.exitCode).toBe(0);
+    expect(argAfter("--model")).toBe("Custom Model");
+  });
+
+  test.each([
+    "flash-3.8-hi", "flash-3.8-med", "flash-3.8-lo",
+    "argon-4-hi", "argon-4-med", "argon-4-lo", "gpt-oss-120b-med",
+  ])("retired tier %s fails with and without --model before agy runs", async (tier) => {
+    writeStub();
+    for (const override of [[], ["--model", "Custom Model"]]) {
+      const res = await runScript(["--tier", tier, ...override, "task"]);
+      expect(res.exitCode).not.toBe(0);
+      expect(res.stderr).toContain(`unknown tier '${tier}'`);
+      expect(existsSync(capture)).toBe(false);
+    }
   });
 
   test("prompt via '-' reads stdin and forwards via -p", async () => {

@@ -344,7 +344,6 @@ interface ChildSessionRecord {
 }
 
 function modelContextLimit(tier: Tier): number {
-  if (tier.startsWith("gpt-oss-")) return 128_000;
   if (tier.startsWith("claude-")) return 200_000;
   return 1_000_000;
 }
@@ -362,11 +361,11 @@ export function resolveAgyProviderModelId(opts: Pick<AgyOptions, "tier" | "model
     }
     return AGY_CUSTOM_MODEL_ID;
   }
-  return opts.tier ?? "flash-3.8-med";
+  return opts.tier ?? "hydrogen-4-med";
 }
 
 export function buildChildSessionTitle(opts: Pick<AgyOptions, "prompt" | "tier" | "model">): string {
-  const label = opts.tier ?? opts.model ?? "flash-3.8-med";
+  const label = opts.tier ?? opts.model ?? "hydrogen-4-med";
   const firstLine = opts.prompt
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -995,7 +994,7 @@ export async function createAgySessionBridge(
         agent.mode = "subagent";
         agent.model = {
           providerID: AGY_PROVIDER_ID,
-          id: "flash-3.8-med",
+          id: "hydrogen-4-med",
         };
         if (Array.isArray(agent.permissions)) {
           agent.permissions.push(
@@ -1232,7 +1231,7 @@ export async function createAgySessionBridge(
           ? modelId
           : isTierKey(String(savedMeta?.tier ?? ""))
             ? (savedMeta!.tier as Tier)
-            : "flash-3.8-med";
+            : "hydrogen-4-med";
 
         const effectiveDir =
           typeof savedMeta?.dir === "string" && savedMeta.dir.trim().length > 0
@@ -1893,7 +1892,7 @@ export async function createAgySessionBridge(
     const background = runOptions.background !== false;
     const modelId = resolveAgyProviderModelId(opts);
     const displayModel = modelUsed(opts);
-    const tier = opts.tier ?? "flash-3.8-med";
+    const tier = opts.tier ?? "hydrogen-4-med";
 
     let childSessionID: string | undefined;
     let effectiveAgyConvId: string | undefined = opts.conversation;
