@@ -276,6 +276,9 @@ function normalizeTimeout(t: string | number | undefined): string {
     if (!Number.isFinite(t) || !Number.isInteger(t) || t <= 0) {
       throw invalidTimeout(t);
     }
+    // Clamp before formatting: huge values format as scientific notation,
+    // which the digit-only clamp below cannot parse back.
+    if (t > MAX_TIMEOUT_MS) return "4h";
     return clampOversizedTimeout(t >= 60_000 ? Math.ceil(t / 60_000) + "m" : Math.ceil(t / 1_000) + "s");
   }
 
@@ -284,6 +287,7 @@ function normalizeTimeout(t: string | number | undefined): string {
 
   if (/^[1-9]\d*$/.test(s)) {
     const n = Number(s);
+    if (n > MAX_TIMEOUT_MS) return "4h";
     return clampOversizedTimeout(n >= 60_000 ? Math.ceil(n / 60_000) + "m" : Math.ceil(n / 1_000) + "s");
   }
   if (/^[1-9]\d*\s*(h|m|s|ms)$/i.test(s)) {

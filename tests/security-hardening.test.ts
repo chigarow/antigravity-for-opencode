@@ -216,6 +216,18 @@ describe("timeout parsing", () => {
     expect(buildAgyArgs({ prompt: "x", timeout: "100h" })).toContain("4h");
     expect(buildAgyArgs({ prompt: "x" })).toContain("15m");
   });
+
+  test("oversized numeric timeouts format past 1e21 still clamp to 4h", () => {
+    // 26 nines formats in scientific notation when divided into minutes;
+    // the clamp must inspect the numeric value before formatting.
+    const hugeDigits = "9".repeat(26);
+    const digitArgs = buildAgyArgs({ prompt: "x", timeout: hugeDigits });
+    expect(digitArgs[digitArgs.indexOf("--print-timeout") + 1]).toBe("4h");
+    const numberArgs = buildAgyArgs({ prompt: "x", timeout: 1e22 });
+    expect(numberArgs[numberArgs.indexOf("--print-timeout") + 1]).toBe("4h");
+    const maxArgs = buildAgyArgs({ prompt: "x", timeout: Number.MAX_VALUE });
+    expect(maxArgs[maxArgs.indexOf("--print-timeout") + 1]).toBe("4h");
+  });
 });
 
 describe("child environment and cwd", () => {
