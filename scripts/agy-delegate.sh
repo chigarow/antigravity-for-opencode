@@ -91,7 +91,8 @@ Options:
                                     host consent (AGY_ALLOW_YOLO=1 in the environment)
       --sandbox                     Run with terminal restrictions; safer, but may block merge or filesystem-heavy work
    -c, --continue                    Resume most recent agy conversation
-      --no-slash-commands           Disable agy slash-command expansion (--disable-slash-commands upstream).
+      --no-slash-commands           Wrapper flag: forwards upstream --disable-slash-commands to agy.
+                                     (agy has no --no-slash-commands flag of its own.)
                                      Requires agy >= 1.5.21; an agy lacking the flag exits non-zero
                                      upstream and this script propagates that exit code (exact code
                                      not verified upstream).
@@ -281,7 +282,7 @@ ARGS=(--model "$MODEL" --print-timeout "$TIMEOUT")
 [ "$YOLO" -eq 1 ] && ARGS+=(--dangerously-skip-permissions)
 [ "$SANDBOX" -eq 1 ] && ARGS+=(--sandbox)
 [ "$CONTINUE" -eq 1 ] && ARGS+=(--continue)
-[ "$NO_SLASH" -eq 1 ] && ARGS+=(--no-slash-commands)
+[ "$NO_SLASH" -eq 1 ] && ARGS+=(--disable-slash-commands)
 [ -n "$CONV_ID" ] && ARGS+=(--conversation "$CONV_ID")
 
 RUNDIR="$(mktemp -d "${TMPDIR:-/tmp}/agy-delegate.XXXXXX")"

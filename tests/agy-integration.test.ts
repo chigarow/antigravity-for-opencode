@@ -140,12 +140,12 @@ describe("real agy integration (headless)", () => {
   test.skipIf(!integrationEnabled)("omitted tier resolves to the default model and returns the response token", async () => {
     const result = await runAgy({
       prompt: "Reply with exactly the word: DEFAULT_OK and nothing else.",
-      timeout: "25s",
+      timeout: "60s",
     });
 
     // Must evidence a real response token: timeout/quota exits do not count.
     expect(result.exitCode).toBe(0);
     expect(result.stdout.toUpperCase()).toContain("DEFAULT_OK");
     console.log("[integration] omitted-tier DEFAULT_OK token evidenced");
-  }, 30000);
+  }, 75000);
 });

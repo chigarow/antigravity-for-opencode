@@ -213,23 +213,24 @@ describe("agy-delegate.sh hardening", () => {
 
   // --- disable slash commands passthrough ---------------------------------
 
-  test("--no-slash-commands is forwarded before -p when requested", async () => {
+  test("--no-slash-commands wrapper option forwards --disable-slash-commands before -p", async () => {
     writeStub();
     const { exitCode } = await runScript(["--no-slash-commands", "task"]);
     expect(exitCode).toBe(0);
     const args = capturedArgs();
-    const flagIdx = args.indexOf("--no-slash-commands");
+    const flagIdx = args.indexOf("--disable-slash-commands");
     const pIdx = args.indexOf("-p");
     expect(flagIdx).toBeGreaterThan(-1);
+    expect(args).not.toContain("--no-slash-commands");
     expect(pIdx).toBeGreaterThan(-1);
     expect(flagIdx).toBeLessThan(pIdx);
   });
 
-  test("--no-slash-commands is absent unless requested", async () => {
+  test("--disable-slash-commands is absent unless requested", async () => {
     writeStub();
     const { exitCode } = await runScript(["task"]);
     expect(exitCode).toBe(0);
-    expect(capturedArgs()).not.toContain("--no-slash-commands");
+    expect(capturedArgs()).not.toContain("--disable-slash-commands");
   });
 
   test("usage documents --no-slash-commands", async () => {
