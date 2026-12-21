@@ -18,6 +18,10 @@ const LOCKED_TIERS = [
   "carbon-4-hi",
   "carbon-4-med",
   "carbon-4-lo",
+  "helium-hi",
+  "helium-med",
+  "helium-lo",
+  "helium-xhigh",
   "hydrogen-4-hi",
   "hydrogen-4-med",
   "hydrogen-4-lo",
@@ -191,15 +195,14 @@ describe("agy tool tier schema contracts (v0.8.0)", () => {
     return unwrapped.options;
   }
 
-  test("schema accepts exactly the seventeen versioned tiers", async () => {
+  test("schema accepts exactly the twenty-one versioned tiers in canonical order", async () => {
     // Given: real tool schema from plugin registration
     const schema = await tierSchema();
-    const values = new Set(enumValues(schema));
-    // When / Then: exact set equality with locked public contract, plus raw
-    // lengths so duplicate or stale literals fail either check.
-    expect(LOCKED_TIERS).toHaveLength(17);
-    expect(enumValues(schema)).toHaveLength(17);
-    expect(values).toEqual(new Set(LOCKED_TIERS));
+    // When / Then: exact ordered equality with locked public contract, plus raw
+    // lengths so duplicate, stale, or reordered literals fail either check.
+    expect(LOCKED_TIERS).toHaveLength(21);
+    expect(enumValues(schema)).toHaveLength(21);
+    expect(enumValues(schema)).toEqual(LOCKED_TIERS);
     for (const t of LOCKED_TIERS) {
       expect(schema.safeParse(t).success).toBe(true);
     }

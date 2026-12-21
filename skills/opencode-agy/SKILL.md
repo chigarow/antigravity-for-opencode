@@ -1,6 +1,6 @@
 ---
 name: opencode-agy
-description: Driving the `agy` tool from the opencode-agy plugin, which runs the Antigravity CLI (Gemini / Claude / Carbon / Neon / Hydrogen) as a headless sub-agent. Use this whenever you hand scoped work to agy, pick an agy model tier, decide whether a task is worth delegating, resume a run that hit `AGY_ERROR [TIMEOUT]`, analyze a local PDF or image with agy, or explain an `AGY_ERROR [CODE]` result. Trigger it on "delegate to agy", "use gemini/antigravity", "/agy", or any plan to offload bulk or cross-model work, even when the plugin is never named.
+description: Driving the `agy` tool from the opencode-agy plugin, which runs the Antigravity CLI (Gemini / Claude / Carbon / Neon / Helium / Hydrogen) as a headless sub-agent. Use this whenever you hand scoped work to agy, pick an agy model tier, decide whether a task is worth delegating, resume a run that hit `AGY_ERROR [TIMEOUT]`, analyze a local PDF or image with agy, or explain an `AGY_ERROR [CODE]` result. Trigger it on "delegate to agy", "use gemini/antigravity", "/agy", or any plan to offload bulk or cross-model work, even when the plugin is never named.
 ---
 
 # opencode-agy
@@ -24,7 +24,7 @@ agy starts from zero, so the prompt must stand alone:
 - Absolute paths or workspace-relative paths it can actually open. It only sees `dir`.
 - The constraint that matters: language, framework, test runner, style, what not to touch.
 - The finish line: the exact command that proves it works, or the exact output shape you want back.
-- Prompts are forwarded verbatim. agy expands slash or skill syntax when a prompt begins with `/`, or starts with a newline or tab followed by one. This plugin has no toggle for agy's `--disable-slash-commands`, so start the prompt with a normal word (`Review the diff`, not `/review`).
+- Prompts are forwarded verbatim. agy expands slash or skill syntax when a prompt begins with `/`, or starts with a newline or tab followed by one. Pass `disableSlashCommands: true` to forward agy's `--disable-slash-commands` (requires agy 1.5.21 or newer; otherwise the call returns `SLASH_FLAG_UNSUPPORTED`). Otherwise start the prompt with a normal word (`Review the diff`, not `/review`).
 - Ask for a diff or file list, not prose about what it did. You need something checkable.
 
 ## Arguments
@@ -41,12 +41,13 @@ agy starts from zero, so the prompt must stand alone:
 | `continue` | Resume the latest agy conversation. Cannot be combined with `conversation`. |
 | `conversation` | Resume by ID: `ses_...`, a UUID, or a 6 to 64 char slug. |
 | `model` | Exact model override. Values starting with `-` are rejected. `tier` is still validated first. |
+| `disableSlashCommands` | Optional boolean, default off. Forwards `--disable-slash-commands` so agy does not expand slash/skill syntax. Requires agy >= 1.5.21; older or unverifiable versions return `SLASH_FLAG_UNSUPPORTED`. |
 
 Output caps: stdout is cut at 100,000 bytes, and stderr is shown at 2,000 chars (the plugin captures 64 KB of stderr internally, for classification only). Truncated stdout is cut at the cap and carries a `[truncated ...]` marker, so look for the marker. A suspiciously short result is something else (a denied tool, `EMPTY_OUTPUT`, an early exit), not truncation.
 
 ## Pick the tier
 
-Seventeen tier names across five model families. `hi` / `med` / `lo` select the High / Medium / Low variant; `hydrogen-4-xhigh` and `neon-4-xhigh` select the extra XHigh level. Pass tier names only: a CLI slug such as `gemini-4-neon-xhigh` as `tier` returns `INVALID_TIER`.
+Twenty-one tier names across six model families. `hi` / `med` / `lo` select the High / Medium / Low variant; `helium-xhigh`, `hydrogen-4-xhigh`, and `neon-4-xhigh` select the extra XHigh level. Pass tier names only: a CLI slug such as `gemini-4-neon-xhigh` as `tier` returns `INVALID_TIER`.
 
 | Tier | Use for |
 | --- | --- |
@@ -54,6 +55,7 @@ Seventeen tier names across five model families. `hi` / `med` / `lo` select the 
 | `claude-opus-5-5-{hi,med,lo}` | Hardest merges, gnarly refactors, second opinion on a risky diff. Needs paid non-trial Pro/Ultra/Enterprise. |
 | `neon-4-{hi,med,lo,xhigh}` | Frontier reasoning with four effort levels. Needs paid Pro/Ultra/Enterprise or an eligible-device Pro trial; not on Free/Plus. |
 | `carbon-4-{hi,med,lo}` | Scoped reasoning with three effort levels. Needs paid Pro/Ultra/Enterprise or an eligible-device Pro trial; not on Free/Plus. |
+| `helium-{hi,med,lo,xhigh}` | Four effort levels including XHigh; works on every plan. Run `agy models` to inspect the catalog. |
 | `hydrogen-4-{hi,med,lo,xhigh}` | Default at Medium. Fast agentic workhorse with four effort levels; works on every plan. Run `agy models` to inspect the catalog. |
 
 Dropped tiers have no aliases and return `INVALID_TIER`, even when `model` is set. A supplied tier is validated first; when `model` is set it wins selection over a valid tier mapping. To use an account-specific model, omit `tier` and pass the exact display label from `agy models` via `model`.
@@ -90,8 +92,9 @@ agy-side failures come back as `AGY_ERROR [CODE]` with a message, a `details` ob
 | `INVALID_TIER` | Unknown tier, a CLI slug, or a dropped name. Pick a supported tier from the table above. |
 | `YOLO_NOT_APPROVED` | Add `sandbox: true` and ask the host for `AGY_ALLOW_YOLO=1`, or drop `yolo`. |
 | `INVALID_ARGUMENT` / `INVALID_ARGS` / `INVALID_CONVERSATION_ID` / `INVALID_TIMEOUT` | Argument shape is wrong: a wrong type, empty or flag-like value, malformed conversation ID, or bad timeout. `INVALID_ARGS` means `continue: true` came with `conversation`. Fix the argument; retrying unchanged repeats the error. |
+| `SLASH_FLAG_UNSUPPORTED` | `disableSlashCommands: true` needs agy 1.5.21 or newer, and the version probe failed or reported an older version. Upgrade agy to >= 1.5.21, or drop `disableSlashCommands`. |
 | `MODEL_NOT_FOUND` | Model unavailable in this environment (entitlement, rollout, or CLI support vary). Run `agy models`, then choose an available model or a supported tier. |
-| `QUOTA_EXHAUSTED` | Quota or rate limit. Needs a human: wait for the reset. Do not retry in a loop. |
+| `QUOTA_EXHAUSTED` | Quota or rate limit. Some quota errors are non-retryable: check `agy usage` and plan limits. Needs a human; do not retry in a loop. |
 | `AUTH_REQUIRED` | Not signed in. Needs a human: run `agy` once interactively to log in. |
 | `AGY_NOT_FOUND` | `agy` is not on `PATH` for this host. Report it; retrying will not help. |
 | `AGY_FAILED` | agy exited non-zero with no known cause. Read `details.stderr` before deciding. |

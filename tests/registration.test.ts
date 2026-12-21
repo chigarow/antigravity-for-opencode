@@ -56,6 +56,7 @@ describe("AGY_V2_TOOL_SCHEMA descriptions mirror the v1 policy", () => {
       "continue",
       "conversation",
       "dir",
+      "disableSlashCommands",
       "model",
       "project",
       "prompt",
@@ -65,6 +66,7 @@ describe("AGY_V2_TOOL_SCHEMA descriptions mirror the v1 policy", () => {
       "yolo",
     ]);
     expect((AGY_V2_TOOL_SCHEMA.properties as any).yolo.type).toBe("boolean");
+    expect((AGY_V2_TOOL_SCHEMA.properties as any).disableSlashCommands.type).toBe("boolean");
     expect((AGY_V2_TOOL_SCHEMA.properties as any).timeout.oneOf).toEqual([
       { type: "string" },
       { type: "number" },

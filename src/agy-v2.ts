@@ -29,13 +29,17 @@ export const AGY_V2_TOOL_SCHEMA = {
         "carbon-4-hi",
         "carbon-4-med",
         "carbon-4-lo",
+        "helium-hi",
+        "helium-med",
+        "helium-lo",
+        "helium-xhigh",
         "hydrogen-4-hi",
         "hydrogen-4-med",
         "hydrogen-4-lo",
         "hydrogen-4-xhigh",
       ],
       description:
-        "Default hydrogen-4-med (Gemini 4 Hydrogen Medium, works on every plan). claude-*-5-5 needs paid non-trial Pro/Ultra/Enterprise. neon-4/carbon-4 need paid Pro/Ultra/Enterprise or an eligible-device Pro trial; not on Free/Plus. flash-3.8, argon-4, and gpt-oss-120b were removed upstream (Nov 30, 2026; flash/argon still exist Enterprise-only upstream): omit tier and pass an exact display label via model if your account still has one.",
+        "Default hydrogen-4-med (Gemini Hydrogen Medium, works on every plan). helium-* works on every plan like hydrogen. claude-*-5-5 needs paid non-trial Pro/Ultra/Enterprise. neon-4/carbon-4 need paid Pro/Ultra/Enterprise or an eligible-device Pro trial; not on Free/Plus. flash-3.8, argon-4, and gpt-oss-120b were removed upstream (Nov 30, 2026; flash/argon still exist Enterprise-only upstream): omit tier and pass an exact display label via model if your account still has one.",
     },
     dir: {
       type: "string",
@@ -71,6 +75,11 @@ export const AGY_V2_TOOL_SCHEMA = {
       type: "boolean",
       description:
         "Resume the most recent agy conversation (--continue). Useful for long-running or multi-turn work.",
+    },
+    disableSlashCommands: {
+      type: "boolean",
+      description:
+        "Disable agy slash-command expansion (--disable-slash-commands). Requires agy >= 1.5.21; an older or unverifiable agy fails closed with SLASH_FLAG_UNSUPPORTED.",
     },
     conversation: {
       type: "string",
@@ -276,6 +285,7 @@ export async function setupV2Plugin(ctx: any): Promise<void> {
               yolo: args.yolo,
               sandbox: args.sandbox,
               continue: args.continue,
+              disableSlashCommands: args.disableSlashCommands,
               conversation: args.conversation,
               model: args.model,
               signal: context?.signal,

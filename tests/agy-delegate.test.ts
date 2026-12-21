@@ -211,6 +211,33 @@ describe("agy-delegate.sh hardening", () => {
     expect(capturedArgs()).toContain("--sandbox");
   });
 
+  // --- disable slash commands passthrough ---------------------------------
+
+  test("--no-slash-commands is forwarded before -p when requested", async () => {
+    writeStub();
+    const { exitCode } = await runScript(["--no-slash-commands", "task"]);
+    expect(exitCode).toBe(0);
+    const args = capturedArgs();
+    const flagIdx = args.indexOf("--no-slash-commands");
+    const pIdx = args.indexOf("-p");
+    expect(flagIdx).toBeGreaterThan(-1);
+    expect(pIdx).toBeGreaterThan(-1);
+    expect(flagIdx).toBeLessThan(pIdx);
+  });
+
+  test("--no-slash-commands is absent unless requested", async () => {
+    writeStub();
+    const { exitCode } = await runScript(["task"]);
+    expect(exitCode).toBe(0);
+    expect(capturedArgs()).not.toContain("--no-slash-commands");
+  });
+
+  test("usage documents --no-slash-commands", async () => {
+    const { exitCode, stdout } = await runScript(["-h"]);
+    expect(exitCode).toBe(0);
+    expect(stdout).toContain("--no-slash-commands");
+  });
+
   // --- conversation id validation (parity with isValidConversationId) -------
 
   test.each([
@@ -509,9 +536,10 @@ describe("agy-delegate.sh hardening", () => {
   // --- tiers, prompt plumbing, exit codes -------------------------------------
 
   test.each([
-    ["hydrogen-4-med", "Gemini 4 Hydrogen (Medium)"],
+    ["hydrogen-4-med", "Gemini Hydrogen (Medium)"],
     ["claude-opus-5-5-hi", "Claude Opus 5.5 (High)"],
-    ["carbon-4-lo", "Gemini 4 Carbon (Low)"],
+    ["carbon-4-lo", "Gemini Carbon (Low)"],
+    ["helium-med", "Gemini Helium (Medium)"],
   ])("tier %s maps to model %s", async (slug, model) => {
     writeStub();
     const res = await runScript(["--tier", slug, "task"]);
@@ -519,11 +547,11 @@ describe("agy-delegate.sh hardening", () => {
     expect(argAfter("--model")).toBe(model);
   });
 
-  test("omitted --tier defaults to Gemini 4 Hydrogen (Medium)", async () => {
+  test("omitted --tier defaults to Gemini Hydrogen (Medium)", async () => {
     writeStub();
     const res = await runScript(["task"]);
     expect(res.exitCode).toBe(0);
-    expect(argAfter("--model")).toBe("Gemini 4 Hydrogen (Medium)");
+    expect(argAfter("--model")).toBe("Gemini Hydrogen (Medium)");
   });
 
   test("model-only exact display label is forwarded with tier omitted", async () => {

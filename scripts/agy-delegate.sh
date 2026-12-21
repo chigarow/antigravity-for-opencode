@@ -2,7 +2,7 @@
 #
 # agy-delegate.sh — standalone wrapper around the Antigravity CLI (`agy`).
 # Matches the behavior of the opencode-agy plugin, with the same review and safety caveats.
-# Supports 17 versioned tiers: claude-sonnet-5-5-hi, claude-sonnet-5-5-med, claude-sonnet-5-5-lo, claude-opus-5-5-hi, claude-opus-5-5-med, claude-opus-5-5-lo, neon-4-hi, neon-4-med, neon-4-lo, neon-4-xhigh, carbon-4-hi, carbon-4-med, carbon-4-lo, hydrogen-4-hi, hydrogen-4-med, hydrogen-4-lo, hydrogen-4-xhigh (default: hydrogen-4-med).
+# Supports 21 versioned tiers: claude-sonnet-5-5-hi, claude-sonnet-5-5-med, claude-sonnet-5-5-lo, claude-opus-5-5-hi, claude-opus-5-5-med, claude-opus-5-5-lo, neon-4-hi, neon-4-med, neon-4-lo, neon-4-xhigh, carbon-4-hi, carbon-4-med, carbon-4-lo, helium-hi, helium-med, helium-lo, helium-xhigh, hydrogen-4-hi, hydrogen-4-med, hydrogen-4-lo, hydrogen-4-xhigh (default: hydrogen-4-med).
 # Tier is validated first, even with --model; an explicit model wins selection.
 # Omit --tier to select an exact model label with --model alone.
 # Timeout default is 15m for every tier; explicit values above 4h are clamped to 4h (enforced here, like the plugin).
@@ -34,6 +34,7 @@ PROJECT=""
 YOLO=0
 SANDBOX=0
 CONTINUE=0
+NO_SLASH=0           # --no-slash-commands passthrough (upstream agy >= 1.5.21)
 CONV_ID=""
 MODEL=""
 PROMPT=""
@@ -79,7 +80,7 @@ Usage: agy-delegate.sh [options] "prompt"
        echo "prompt" | agy-delegate.sh -
 
 Options:
-  -t, --tier <claude-sonnet-5-5-hi|claude-sonnet-5-5-med|claude-sonnet-5-5-lo|claude-opus-5-5-hi|claude-opus-5-5-med|claude-opus-5-5-lo|neon-4-hi|neon-4-med|neon-4-lo|neon-4-xhigh|carbon-4-hi|carbon-4-med|carbon-4-lo|hydrogen-4-hi|hydrogen-4-med|hydrogen-4-lo|hydrogen-4-xhigh>
+  -t, --tier <claude-sonnet-5-5-hi|claude-sonnet-5-5-med|claude-sonnet-5-5-lo|claude-opus-5-5-hi|claude-opus-5-5-med|claude-opus-5-5-lo|neon-4-hi|neon-4-med|neon-4-lo|neon-4-xhigh|carbon-4-hi|carbon-4-med|carbon-4-lo|helium-hi|helium-med|helium-lo|helium-xhigh|hydrogen-4-hi|hydrogen-4-med|hydrogen-4-lo|hydrogen-4-xhigh>
                                       Tier (default: hydrogen-4-med)
   -d, --dir <path>                  Add workspace dir; must resolve (realpath) inside the
                                     workspace root (AGY_WORKSPACE_ROOT when set, else $PWD).
@@ -90,6 +91,10 @@ Options:
                                     host consent (AGY_ALLOW_YOLO=1 in the environment)
       --sandbox                     Run with terminal restrictions; safer, but may block merge or filesystem-heavy work
    -c, --continue                    Resume most recent agy conversation
+      --no-slash-commands           Disable agy slash-command expansion (--disable-slash-commands upstream).
+                                     Requires agy >= 1.5.21; an agy lacking the flag exits non-zero
+                                     upstream and this script propagates that exit code (exact code
+                                     not verified upstream).
       --conversation <id>           Resume specific conversation (validated: ses_ id, UUID,
                                     or 6-64 char slug; no -, .., whitespace, quotes, /\<>)
                                     (--continue and --conversation are mutually exclusive)
@@ -110,17 +115,21 @@ model_for_tier() {
     claude-opus-5-5-hi) echo "Claude Opus 5.5 (High)" ;;
     claude-opus-5-5-med) echo "Claude Opus 5.5 (Medium)" ;;
     claude-opus-5-5-lo) echo "Claude Opus 5.5 (Low)" ;;
-    neon-4-hi) echo "Gemini 4 Neon (High)" ;;
-    neon-4-med) echo "Gemini 4 Neon (Medium)" ;;
-    neon-4-lo) echo "Gemini 4 Neon (Low)" ;;
-    neon-4-xhigh) echo "Gemini 4 Neon (XHigh)" ;;
-    carbon-4-hi) echo "Gemini 4 Carbon (High)" ;;
-    carbon-4-med) echo "Gemini 4 Carbon (Medium)" ;;
-    carbon-4-lo) echo "Gemini 4 Carbon (Low)" ;;
-    hydrogen-4-hi) echo "Gemini 4 Hydrogen (High)" ;;
-    hydrogen-4-med) echo "Gemini 4 Hydrogen (Medium)" ;;
-    hydrogen-4-lo) echo "Gemini 4 Hydrogen (Low)" ;;
-    hydrogen-4-xhigh) echo "Gemini 4 Hydrogen (XHigh)" ;;
+    neon-4-hi) echo "Gemini Neon (High)" ;;
+    neon-4-med) echo "Gemini Neon (Medium)" ;;
+    neon-4-lo) echo "Gemini Neon (Low)" ;;
+    neon-4-xhigh) echo "Gemini Neon (XHigh)" ;;
+    carbon-4-hi) echo "Gemini Carbon (High)" ;;
+    carbon-4-med) echo "Gemini Carbon (Medium)" ;;
+    carbon-4-lo) echo "Gemini Carbon (Low)" ;;
+    helium-hi) echo "Gemini Helium (High)" ;;
+    helium-med) echo "Gemini Helium (Medium)" ;;
+    helium-lo) echo "Gemini Helium (Low)" ;;
+    helium-xhigh) echo "Gemini Helium (XHigh)" ;;
+    hydrogen-4-hi) echo "Gemini Hydrogen (High)" ;;
+    hydrogen-4-med) echo "Gemini Hydrogen (Medium)" ;;
+    hydrogen-4-lo) echo "Gemini Hydrogen (Low)" ;;
+    hydrogen-4-xhigh) echo "Gemini Hydrogen (XHigh)" ;;
     *) die "unknown tier '$1'" ;;
   esac
 }
@@ -203,6 +212,7 @@ while [ $# -gt 0 ]; do
     --yolo)          YOLO=1; shift ;;
     --sandbox)       SANDBOX=1; shift ;;
     -c|--continue)   CONTINUE=1; shift ;;
+    --no-slash-commands) NO_SLASH=1; shift ;;
     --conversation)  need "$#" "$1"; checkval "$1" "$2"; CONV_ID="$2"; shift 2 ;;
     -m|--model)      need "$#" "$1"; checkval "$1" "$2"; MODEL="$2"; shift 2 ;;
     -h|--help)       usage ;;
@@ -271,6 +281,7 @@ ARGS=(--model "$MODEL" --print-timeout "$TIMEOUT")
 [ "$YOLO" -eq 1 ] && ARGS+=(--dangerously-skip-permissions)
 [ "$SANDBOX" -eq 1 ] && ARGS+=(--sandbox)
 [ "$CONTINUE" -eq 1 ] && ARGS+=(--continue)
+[ "$NO_SLASH" -eq 1 ] && ARGS+=(--no-slash-commands)
 [ -n "$CONV_ID" ] && ARGS+=(--conversation "$CONV_ID")
 
 RUNDIR="$(mktemp -d "${TMPDIR:-/tmp}/agy-delegate.XXXXXX")"

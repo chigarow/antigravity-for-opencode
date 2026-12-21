@@ -20,7 +20,7 @@ A thin, non-intrusive OpenCode plugin that spawns the official `agy` CLI as a sa
 ## Features
 
 - 🤖 **One tool, one command** — minimal surface: a single `agy` tool, a single `/agy` slash command, one config hook
-- 🧠 **17 model tiers** across five families, with low / medium / high effort and selected xhigh variants
+- 🧠 **Twenty-one tiers** across six families, with low / medium / high effort and selected xhigh variants
 - 🔁 **Resumable** — resume any agy conversation by ID or with `continue`, so long tasks survive timeouts
 - 🛡️ **Failures are data** — timeouts, quota, auth errors, and crashes are returned as structured text; the host agent never crashes
 - 🔌 **OpenCode 1.x & 2.x** — dual-export plugin with automatic host detection, plus subprocess cancellation on abort (2.x)
@@ -110,6 +110,7 @@ The main agent calls the `agy` tool to delegate scoped work:
 | `continue` | `boolean` | Resume the most recent agy conversation. Mutually exclusive with `conversation`. |
 | `conversation` | `string` | Resume a specific agy conversation by ID. Mutually exclusive with `continue`. IDs must be `ses_…`, a UUID, or a 6-64 character slug; anything else is rejected with `INVALID_CONVERSATION_ID`. |
 | `model` | `string` | Exact model name override, including non-Gemini backends when the CLI supports them. Values starting with `-` are rejected (`INVALID_ARGUMENT`). |
+| `disableSlashCommands` | `boolean` | Optional, default off. Forwards `--disable-slash-commands` so agy does not expand slash/skill syntax in the prompt. Requires agy >= 1.5.21; older or unverifiable versions return `SLASH_FLAG_UNSUPPORTED`. |
 
 #### Host policy
 
@@ -169,7 +170,7 @@ Invoke agy directly from the OpenCode TUI:
 
 ### Agent skill
 
-The skill `opencode-agy` teaches the coding agent when delegating to `agy` is worth it, how to pick one of the seventeen tiers, how to resume a `TIMEOUT` with `conversation`, the local-file recipe, and the full `AGY_ERROR [CODE]` map. Its source of truth is `skills/opencode-agy/SKILL.md` in the repo; the same file ships in the npm package.
+The skill `opencode-agy` teaches the coding agent when delegating to `agy` is worth it, how to pick from the twenty-one tiers across six families, how to resume a `TIMEOUT` with `conversation`, the local-file recipe, and the full `AGY_ERROR [CODE]` map. Its source of truth is `skills/opencode-agy/SKILL.md` in the repo; the same file ships in the npm package.
 
 - **OpenCode 2.x:** automatic. Install the plugin and restart OpenCode, and the plugin registers the skill at startup. No extra command, no files written, nothing to clean up on uninstall. Updating the plugin updates the skill; removing the plugin removes it.
 - **OpenCode 1.x:** tool only. OpenCode 1.x has no skill API, so the skill is never registered. Copy it by hand:
@@ -184,15 +185,16 @@ npx skills add chigarow/antigravity-for-opencode --skill opencode-agy -a opencod
 
 ## Model tiers
 
-Seventeen tiers across five families: Claude Sonnet 5.5, Claude Opus 5.5, Gemini 4 Neon, Gemini 4 Carbon, and Gemini 4 Hydrogen. The `hi` / `med` / `lo` suffix selects the model's reasoning effort; `hydrogen-4-xhigh` and `neon-4-xhigh` pick the extra XHigh level. All tiers default to a 15-minute timeout (see [`timeout`](#arguments)).
+Twenty-one tiers across six families: Claude Sonnet 5.5, Claude Opus 5.5, Gemini Neon, Gemini Carbon, Gemini Helium, and Gemini Hydrogen. The `hi` / `med` / `lo` suffix selects the model's reasoning effort; `hydrogen-4-xhigh`, `helium-xhigh`, and `neon-4-xhigh` pick the extra XHigh level. All tiers default to a 15-minute timeout (see [`timeout`](#arguments)).
 
 | Tiers | Model | Account |
 | --- | --- | --- |
 | `claude-sonnet-5-5-hi` / `claude-sonnet-5-5-med` / `claude-sonnet-5-5-lo` | Claude Sonnet 5.5 | paid non-trial Pro/Ultra/Enterprise |
 | `claude-opus-5-5-hi` / `claude-opus-5-5-med` / `claude-opus-5-5-lo` | Claude Opus 5.5 | paid non-trial Pro/Ultra/Enterprise |
-| `neon-4-hi` / `neon-4-med` / `neon-4-lo` / `neon-4-xhigh` | Gemini 4 Neon | paid Pro/Ultra/Enterprise, eligible-device Pro trials; not Free/Plus |
-| `carbon-4-hi` / `carbon-4-med` / `carbon-4-lo` | Gemini 4 Carbon | paid Pro/Ultra/Enterprise, eligible-device Pro trials; not Free/Plus |
-| `hydrogen-4-hi` / `hydrogen-4-med` / `hydrogen-4-lo` / `hydrogen-4-xhigh` | Gemini 4 Hydrogen | every plan |
+| `neon-4-hi` / `neon-4-med` / `neon-4-lo` / `neon-4-xhigh` | Gemini Neon | paid Pro/Ultra/Enterprise, eligible-device Pro trials; not Free/Plus |
+| `carbon-4-hi` / `carbon-4-med` / `carbon-4-lo` | Gemini Carbon | paid Pro/Ultra/Enterprise, eligible-device Pro trials; not Free/Plus |
+| `helium-hi` / `helium-med` / `helium-lo` / `helium-xhigh` | Gemini Helium | every plan |
+| `hydrogen-4-hi` / `hydrogen-4-med` / `hydrogen-4-lo` / `hydrogen-4-xhigh` | Gemini Hydrogen | every plan |
 
 > [!NOTE]
 > Gemini 4 Neon launched Nov 18, 2026. Neon needs paid Pro/Ultra/Enterprise or an eligible-device Pro trial; not on Free/Plus. This plugin explicitly selects `hydrogen-4-med` by default, which works on every plan. Google's launch announcement states a 1M-token context window; Antigravity's model documentation lists up to 512K tokens. These are published figures, not CLI capacity measurements. Check `agy models` for your account's catalog.
@@ -202,7 +204,10 @@ Seventeen tiers across five families: Claude Sonnet 5.5, Claude Opus 5.5, Gemini
 
 <!-- tier-migration -->
 > [!WARNING]
-> `flash-3.8-*`, `argon-4-*`, and `gpt-oss-120b-med` were removed upstream on Nov 30, 2026; the older `flash-3.5-*`, `flash-3.6-*`, `flash-3.7-*`, and `pro-3.1-*` tiers remain retired. These tiers have no aliases and return `INVALID_TIER`, even with a `model` override. Flash/Argon still exist Enterprise-only upstream: if your account has one, **omit `tier`** and pass the exact display label from `agy models` via `model`. For the bash delegate, omit `--tier` and use `--model "<exact display label from agy models>"`. A supplied tier is validated first; when `model` is set it wins selection over a valid tier mapping, and when tier is omitted model alone drives selection.
+> The server-side catalog renamed the Gemini labels, dropping the `4`. `model`-override users must switch from the old `Gemini 4 Neon` and `Gemini 4 Carbon` labels to `Gemini Neon (High|Medium|Low|XHigh)` and `Gemini Carbon (High|Medium|Low)`; old labels now fail with model-not-recognized (probe evidence, 2026-12-21).
+> Old `Gemini 4 Hydrogen` labels also fail with model-not-recognized; use `Gemini Hydrogen (High|Medium|Low|XHigh)` instead.
+> Four new tiers joined the roster on Dec 18, 2026: `helium-hi`, `helium-med`, `helium-lo`, and `helium-xhigh` (Gemini Helium), available on every plan.
+> Existing tier slugs are unchanged and continue to work, including `hydrogen-4-*`; only `model`-override labels changed. Removed upstream on Nov 30, 2026: `flash-3.8-*`, `argon-4-*`, and `gpt-oss-120b-med`; older `flash-3.5-*` through `flash-3.7-*` and `pro-3.1-*` stay retired. These tiers have no aliases and return `INVALID_TIER`, even with a `model` override. Flash/Argon still exist Enterprise-only upstream: omit `tier` and pass the exact display label from `agy models` via `model`.
 <!-- /tier-migration -->
 
 > [!WARNING]
@@ -214,11 +219,11 @@ Seventeen tiers across five families: Claude Sonnet 5.5, Claude Opus 5.5, Gemini
 - Every failure — timeout, quota, auth, crash, empty output, missing CLI — is returned as `AGY_ERROR [<CODE>]` text plus metadata; the host process stays up.
 - The child inherits an explicit allowlist of environment variables (PATH, HOME, locale, proxy, XDG, TLS trust), never the host's full environment, and runs with the workspace root (or the granted `dir`) as its working directory.
 - Secrets are scrubbed from everything surfaced to the caller — stdout, stderr, and error messages — and agy's log is teed to a private, owner-only (`0700`) temp directory that is removed on every exit path.
-- Output is capped at 100,000 characters / 2,000 bytes of stderr, enforced while the stream is read rather than after buffering it all.
+- Output is capped at 100,000 bytes / 2,000 bytes of stderr, enforced while the stream is read rather than after buffering it all.
 - Timeouts are enforced twice: agy's own `--print-timeout`, and a host-side timer that terminates the child (SIGTERM, then SIGKILL after a short grace) if it overruns.
 - The calling agent owns verification: review the diff before trusting delegated changes.
 
-Model-selection smoke probes on agy 1.5.20 on Dec 1, 2026 confirmed the current roster in `agy models`; both the Neon display label and canonical id resolved successfully, and removed selectors were rejected. Check `agy --version`. One caveat: in headless mode agy can expand slash commands when prompt content begins with `/` (or follows a leading newline/tab), so restructure prompts that need literal slash-prefixed content. This plugin intentionally does not expose `--disable-slash-commands`. Hydrogen works on every plan; check `agy models` for the current catalog.
+Model-selection smoke probes on agy 1.5.21 on Dec 21, 2026 confirmed the current catalog labels in `agy models`, including the four Helium tiers. Check `agy --version`. One caveat: in headless mode agy can expand slash commands when prompt content begins with `/` (or follows a leading newline/tab), so restructure prompts that need literal slash-prefixed content or pass `disableSlashCommands: true` (requires agy 1.5.21 or newer; otherwise `SLASH_FLAG_UNSUPPORTED`). Hydrogen works on every plan; check `agy models` for the current catalog.
 
 The package default-exports the plugin and provides no other runtime exports: opencode's plugin loader invokes every named function export as a plugin server, so extra exports break loading on 1.19.x. For programmatic use, `server`, `setup`, and `id` are attached to the default export; the tool-result builders live in `src/agy-command.ts`.
 

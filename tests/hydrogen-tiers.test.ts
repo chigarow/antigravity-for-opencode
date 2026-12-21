@@ -7,11 +7,15 @@ import { z } from "zod";
 import { AgyError, buildAgyArgs, runAgy, type SpawnFn, type Tier } from "../src/agy-runner";
 import { AGY_V2_TOOL_SCHEMA } from "../src/agy-v2";
 
-// Label expectations follow the plan's RED contract; mappings finalized against agy 1.5.20 probes (Dec 1, 2026).
+// Label expectations follow the plan's RED contract; mappings finalized against agy 1.6.1 catalog (Dec 21, 2026).
 const NEW_TIERS = [
-  ["carbon-4-hi", "Gemini 4 Carbon (High)"],
-  ["carbon-4-med", "Gemini 4 Carbon (Medium)"],
-  ["carbon-4-lo", "Gemini 4 Carbon (Low)"],
+  ["carbon-4-hi", "Gemini Carbon (High)"],
+  ["carbon-4-med", "Gemini Carbon (Medium)"],
+  ["carbon-4-lo", "Gemini Carbon (Low)"],
+  ["helium-hi", "Gemini Helium (High)"],
+  ["helium-med", "Gemini Helium (Medium)"],
+  ["helium-lo", "Gemini Helium (Low)"],
+  ["helium-xhigh", "Gemini Helium (XHigh)"],
 ] as const;
 
 const EXPECTED_TIERS = [
@@ -19,6 +23,7 @@ const EXPECTED_TIERS = [
   "claude-opus-5-5-hi", "claude-opus-5-5-med", "claude-opus-5-5-lo",
   "neon-4-hi", "neon-4-med", "neon-4-lo", "neon-4-xhigh",
   "carbon-4-hi", "carbon-4-med", "carbon-4-lo",
+  "helium-hi", "helium-med", "helium-lo", "helium-xhigh",
   "hydrogen-4-hi", "hydrogen-4-med", "hydrogen-4-lo", "hydrogen-4-xhigh",
 ];
 
@@ -85,24 +90,47 @@ describe("Versioned tier contracts", () => {
     expect(args[args.indexOf("--model") + 1]).toBe(model);
   });
 
-  test("v1 schema accepts exactly the seventeen versioned tiers", async () => {
+  test("v1 schema accepts exactly the twenty-one versioned tiers in canonical order", async () => {
     const { default: plugin } = await import("../src/index.ts");
     const hooks = await plugin(fakeContext());
     const schema = hooks.tool?.agy?.args.tier;
     expect(schema).toBeDefined();
     const unwrapped = schema instanceof z.ZodOptional ? schema.unwrap() : schema;
     expect(unwrapped).toBeInstanceOf(z.ZodEnum);
-    // Exact set plus raw lengths: duplicate or stale literals fail either check.
-    expect(EXPECTED_TIERS).toHaveLength(17);
-    expect((unwrapped as z.ZodEnum<any>).options).toHaveLength(17);
-    expect(new Set((unwrapped as z.ZodEnum<any>).options)).toEqual(new Set(EXPECTED_TIERS));
+    // Exact ordered list plus raw lengths: duplicate, stale, or reordered literals fail.
+    expect(EXPECTED_TIERS).toHaveLength(21);
+    expect((unwrapped as z.ZodEnum<any>).options).toHaveLength(21);
+    expect((unwrapped as z.ZodEnum<any>).options).toEqual(EXPECTED_TIERS);
   });
 
-  test("v2 schema accepts exactly the seventeen versioned tiers", () => {
-    // Exact set plus raw lengths: duplicate or stale literals fail either check.
-    expect(EXPECTED_TIERS).toHaveLength(17);
-    expect(AGY_V2_TOOL_SCHEMA.properties.tier.enum).toHaveLength(17);
-    expect(new Set(AGY_V2_TOOL_SCHEMA.properties.tier.enum)).toEqual(new Set(EXPECTED_TIERS));
+  test("v2 schema accepts exactly the twenty-one versioned tiers in canonical order", () => {
+    // Exact ordered list plus raw lengths: duplicate, stale, or reordered literals fail.
+    expect(EXPECTED_TIERS).toHaveLength(21);
+    expect(AGY_V2_TOOL_SCHEMA.properties.tier.enum).toHaveLength(21);
+    expect(AGY_V2_TOOL_SCHEMA.properties.tier.enum).toEqual(EXPECTED_TIERS);
+  });
+
+  test("v1 and v2 tier mirrors share the ordered enum and helium/removed descriptions", async () => {
+    const { default: plugin } = await import("../src/index.ts");
+    const hooks = await plugin(fakeContext());
+    const schema = hooks.tool?.agy?.args.tier;
+    expect(schema).toBeDefined();
+    const unwrapped = schema instanceof z.ZodOptional ? schema.unwrap() : schema;
+    expect(unwrapped).toBeInstanceOf(z.ZodEnum);
+    const v1Options = (unwrapped as z.ZodEnum<any>).options;
+    const v1Description = String((schema as any)?.description ?? (unwrapped as any)?.description ?? "");
+    const v2Options = AGY_V2_TOOL_SCHEMA.properties.tier.enum;
+    const v2Description = AGY_V2_TOOL_SCHEMA.properties.tier.description;
+
+    expect(v1Options).toEqual(EXPECTED_TIERS);
+    expect(v2Options).toEqual(EXPECTED_TIERS);
+    // Helium sits between carbon and hydrogen (upstream catalog adjacency).
+    expect(EXPECTED_TIERS.indexOf("helium-hi")).toBe(EXPECTED_TIERS.indexOf("carbon-4-lo") + 1);
+    expect(EXPECTED_TIERS.indexOf("hydrogen-4-hi")).toBe(EXPECTED_TIERS.indexOf("helium-xhigh") + 1);
+    expect(v1Description).toBe(v2Description);
+    expect(v2Description).toContain("helium-* works on every plan like hydrogen");
+    expect(v2Description).toContain("removed upstream");
+    expect(v2Description).not.toContain("Gemini 4 ");
   });
 
   test("carbon-4-med is accepted by v1 schema, v2 schema, and the runner (pre-spawn)", async () => {
@@ -117,7 +145,7 @@ describe("Versioned tier contracts", () => {
 
     // Runner layer: the argv builder accepts and maps the tier without spawning.
     const args = buildAgyArgs({ prompt: "x", tier: "carbon-4-med" });
-    expect(args[args.indexOf("--model") + 1]).toBe("Gemini 4 Carbon (Medium)");
+    expect(args[args.indexOf("--model") + 1]).toBe("Gemini Carbon (Medium)");
 
     // Runner layer via runAgy: acceptance is proven pre-spawn. The neverSpawn
     // guard throws if it is ever called, so no real agy process can run here.
@@ -150,7 +178,7 @@ describe("Versioned tier contracts", () => {
     const argv = calls[0]!;
     expect(argv[0]).toBe("agy");
     expect(argv.filter((arg) => arg === "--model")).toHaveLength(1);
-    expect(argv[argv.indexOf("--model") + 1]).toBe("Gemini 4 Hydrogen (High)");
+    expect(argv[argv.indexOf("--model") + 1]).toBe("Gemini Hydrogen (High)");
     expectNeutral(error);
   });
 });

@@ -41,6 +41,10 @@ export type Tier =
   | "carbon-4-hi"
   | "carbon-4-med"
   | "carbon-4-lo"
+  | "helium-hi"
+  | "helium-med"
+  | "helium-lo"
+  | "helium-xhigh"
   | "hydrogen-4-hi"
   | "hydrogen-4-med"
   | "hydrogen-4-lo"
@@ -68,6 +72,8 @@ export interface AgyOptions {
   yolo?: boolean;
   sandbox?: boolean;
   continue?: boolean;
+  /** Opt-in `--disable-slash-commands`; version-gated in runAgy (>= 1.5.21). */
+  disableSlashCommands?: boolean;
   conversation?: string;
   model?: string; // exact model name override (future-proof)
   signal?: AbortSignal;
@@ -109,17 +115,21 @@ const TIER_MODEL: Record<Tier, string> = {
   "claude-opus-5-5-hi": "Claude Opus 5.5 (High)",
   "claude-opus-5-5-med": "Claude Opus 5.5 (Medium)",
   "claude-opus-5-5-lo": "Claude Opus 5.5 (Low)",
-  "neon-4-hi": "Gemini 4 Neon (High)",
-  "neon-4-med": "Gemini 4 Neon (Medium)",
-  "neon-4-lo": "Gemini 4 Neon (Low)",
-  "neon-4-xhigh": "Gemini 4 Neon (XHigh)",
-  "carbon-4-hi": "Gemini 4 Carbon (High)",
-  "carbon-4-med": "Gemini 4 Carbon (Medium)",
-  "carbon-4-lo": "Gemini 4 Carbon (Low)",
-  "hydrogen-4-hi": "Gemini 4 Hydrogen (High)",
-  "hydrogen-4-med": "Gemini 4 Hydrogen (Medium)",
-  "hydrogen-4-lo": "Gemini 4 Hydrogen (Low)",
-  "hydrogen-4-xhigh": "Gemini 4 Hydrogen (XHigh)",
+  "neon-4-hi": "Gemini Neon (High)",
+  "neon-4-med": "Gemini Neon (Medium)",
+  "neon-4-lo": "Gemini Neon (Low)",
+  "neon-4-xhigh": "Gemini Neon (XHigh)",
+  "carbon-4-hi": "Gemini Carbon (High)",
+  "carbon-4-med": "Gemini Carbon (Medium)",
+  "carbon-4-lo": "Gemini Carbon (Low)",
+  "helium-hi": "Gemini Helium (High)",
+  "helium-med": "Gemini Helium (Medium)",
+  "helium-lo": "Gemini Helium (Low)",
+  "helium-xhigh": "Gemini Helium (XHigh)",
+  "hydrogen-4-hi": "Gemini Hydrogen (High)",
+  "hydrogen-4-med": "Gemini Hydrogen (Medium)",
+  "hydrogen-4-lo": "Gemini Hydrogen (Low)",
+  "hydrogen-4-xhigh": "Gemini Hydrogen (XHigh)",
 };
 
 /** Environment variables the delegated child is allowed to inherit. */
@@ -406,7 +416,7 @@ export function parseConversationIdFromLog(log: string): string | undefined {
   return undefined;
 }
 
-function assertBoolean(opts: AgyOptions, key: "yolo" | "sandbox" | "continue"): void {
+function assertBoolean(opts: AgyOptions, key: "yolo" | "sandbox" | "continue" | "disableSlashCommands"): void {
   const value = opts[key];
   if (value !== undefined && typeof value !== "boolean") {
     throw new AgyError(
@@ -455,6 +465,7 @@ function prepareAgy(opts: AgyOptions): PreparedAgy {
   assertBoolean(opts, "yolo");
   assertBoolean(opts, "sandbox");
   assertBoolean(opts, "continue");
+  assertBoolean(opts, "disableSlashCommands");
 
   // Validate explicit tier before model selection so an exact model override
   // cannot make an invalid tier valid, and so prototype-chain keys
@@ -599,6 +610,111 @@ function truncateForDisplay(text: string, maxChars: number): string {
   return `${text.slice(0, maxChars)}\n... [truncated ${text.length - maxChars} chars]`;
 }
 
+/** Cap on each stream of the `agy --version` probe. */
+const PROBE_STREAM_CAP_BYTES = 4_096;
+/** Bound on the `agy --version` probe; independent of the caller's abort signal. */
+const PROBE_TIMEOUT_MS = 5_000;
+
+interface AgyVersionProbe {
+  /** Reconstructed from parsed fields only; raw stdout is never echoed. */
+  probedVersion: string | null;
+  supported: boolean;
+  /** Fixed literal (never derived from child output), so capped and scrubbed. */
+  probeError?: string;
+}
+
+/**
+ * Dedicated `--disable-slash-commands` boundary (>= 1.5.21). Compares the core
+ * major.minor.patch FIRST, then release > prerelease at equal core. Never
+ * reuse isAgyNoYoloQuarantined: its 1.5.20 prerelease rule differs.
+ */
+function isSlashFlagSupported(
+  version: NonNullable<ReturnType<typeof parseAgyVersion>>
+): boolean {
+  if (version.major !== 1) return version.major > 1;
+  if (version.minor !== 5) return version.minor > 5;
+  if (version.patch !== 21) return version.patch > 21;
+  return version.prerelease === undefined;
+}
+
+/**
+ * Probe `agy --version` through the injected spawn. stdin is closed, both
+ * streams are drained (stdout capped for parsing), and the probe is bounded
+ * by its own 5s timer that terminates the child. The caller's abort signal is
+ * intentionally not consulted here.
+ */
+async function probeAgyVersion(spawnFn: SpawnFn, cwd: string): Promise<AgyVersionProbe> {
+  let proc: any;
+  try {
+    proc = spawnFn(["agy", "--version"], {
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+      env: buildChildEnv(),
+      cwd,
+    });
+  } catch {
+    return { probedVersion: null, supported: false, probeError: "version probe failed to spawn" };
+  }
+
+  let timedOut = false;
+  let resolveTimeout!: () => void;
+  const timeout = new Promise<"timeout">((resolve) => {
+    resolveTimeout = () => resolve("timeout");
+  });
+  const timer = setTimeout(() => {
+    timedOut = true;
+    terminateChild(proc);
+    resolveTimeout();
+  }, PROBE_TIMEOUT_MS);
+
+  try {
+    const completion = Promise.all([
+      readCapped(proc.stdout, PROBE_STREAM_CAP_BYTES),
+      readCapped(proc.stderr, PROBE_STREAM_CAP_BYTES),
+      proc.exited,
+    ]).then(
+      ([out, _err, exit]) => ({ kind: "exit" as const, out, exit }),
+      () => ({ kind: "failed" as const })
+    );
+    const outcome = await Promise.race([completion, timeout]);
+    if (outcome === "timeout" || timedOut) {
+      return { probedVersion: null, supported: false, probeError: "version probe timed out" };
+    }
+    if (outcome.kind === "failed") {
+      return { probedVersion: null, supported: false, probeError: "version probe failed to spawn" };
+    }
+    if (outcome.exit !== 0) {
+      return { probedVersion: null, supported: false, probeError: "version probe exited non-zero" };
+    }
+    const parsed = parseAgyVersion(outcome.out.text);
+    if (!parsed) {
+      return { probedVersion: null, supported: false, probeError: "unparseable version output" };
+    }
+    const base = `${parsed.major}.${parsed.minor}.${parsed.patch}`;
+    const probedVersion = parsed.prerelease ? `${base}-${parsed.prerelease}` : base;
+    return { probedVersion, supported: isSlashFlagSupported(parsed) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function slashFlagUnsupported(probe: AgyVersionProbe): AgyError {
+  if (probe.probedVersion !== null) {
+    return new AgyError(
+      `agy ${probe.probedVersion} does not support --disable-slash-commands (requires agy >= 1.5.21)`,
+      "SLASH_FLAG_UNSUPPORTED",
+      { probedVersion: probe.probedVersion }
+    );
+  }
+  const probeError = probe.probeError ?? "unparseable version output";
+  return new AgyError(
+    `could not verify agy --disable-slash-commands support: ${probeError}`,
+    "SLASH_FLAG_UNSUPPORTED",
+    { probedVersion: null, probeError: scrubSecrets(truncateForDisplay(probeError, 120)) }
+  );
+}
+
 export async function runAgy(
   opts: AgyOptions,
   spawnFn: SpawnFn = spawn
@@ -607,6 +723,18 @@ export async function runAgy(
   const args = prepared.args;
   const start = Date.now();
   const requestedConvId = opts.conversation;
+
+  // Opt-in slash-command disabling is version-gated BEFORE the per-run 0700
+  // temp directory exists, so a gate failure can never leak it. The probe
+  // ignores the caller's abort signal and is bounded by its own 5s timer.
+  if (opts.disableSlashCommands === true) {
+    const probe = await probeAgyVersion(spawnFn, prepared.cwd);
+    if (!probe.supported) {
+      throw slashFlagUnsupported(probe);
+    }
+    // Insert before the trailing `-p <prompt>`, never after the prompt.
+    args.splice(args.indexOf("-p"), 0, "--disable-slash-commands");
+  }
 
   // Always tee agy's log to a unique temp file inside a fresh per-run 0700
   // directory under the OS temp dir. mkdtemp atomically creates a unique

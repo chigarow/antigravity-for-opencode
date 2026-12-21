@@ -44,9 +44,9 @@ const v1Server: Plugin = async (ctx) => {
             .describe("The task to send to agy/Gemini. Be specific and scoped."),
 
           tier: tool.schema
-            .enum(["claude-sonnet-5-5-hi", "claude-sonnet-5-5-med", "claude-sonnet-5-5-lo", "claude-opus-5-5-hi", "claude-opus-5-5-med", "claude-opus-5-5-lo", "neon-4-hi", "neon-4-med", "neon-4-lo", "neon-4-xhigh", "carbon-4-hi", "carbon-4-med", "carbon-4-lo", "hydrogen-4-hi", "hydrogen-4-med", "hydrogen-4-lo", "hydrogen-4-xhigh"])
+            .enum(["claude-sonnet-5-5-hi", "claude-sonnet-5-5-med", "claude-sonnet-5-5-lo", "claude-opus-5-5-hi", "claude-opus-5-5-med", "claude-opus-5-5-lo", "neon-4-hi", "neon-4-med", "neon-4-lo", "neon-4-xhigh", "carbon-4-hi", "carbon-4-med", "carbon-4-lo", "helium-hi", "helium-med", "helium-lo", "helium-xhigh", "hydrogen-4-hi", "hydrogen-4-med", "hydrogen-4-lo", "hydrogen-4-xhigh"])
             .optional()
-            .describe("Default hydrogen-4-med (Gemini 4 Hydrogen Medium, works on every plan). claude-*-5-5 needs paid non-trial Pro/Ultra/Enterprise. neon-4/carbon-4 need paid Pro/Ultra/Enterprise or an eligible-device Pro trial; not on Free/Plus. flash-3.8, argon-4, and gpt-oss-120b were removed upstream (Nov 30, 2026; flash/argon still exist Enterprise-only upstream): omit tier and pass an exact display label via model if your account still has one."),
+            .describe("Default hydrogen-4-med (Gemini Hydrogen Medium, works on every plan). helium-* works on every plan like hydrogen. claude-*-5-5 needs paid non-trial Pro/Ultra/Enterprise. neon-4/carbon-4 need paid Pro/Ultra/Enterprise or an eligible-device Pro trial; not on Free/Plus. flash-3.8, argon-4, and gpt-oss-120b were removed upstream (Nov 30, 2026; flash/argon still exist Enterprise-only upstream): omit tier and pass an exact display label via model if your account still has one."),
 
           dir: tool.schema
             .string()
@@ -86,6 +86,11 @@ const v1Server: Plugin = async (ctx) => {
             .optional()
             .describe("Resume the most recent agy conversation (--continue). Useful for long-running or multi-turn work."),
 
+          disableSlashCommands: tool.schema
+            .boolean()
+            .optional()
+            .describe("Disable agy slash-command expansion (--disable-slash-commands). Requires agy >= 1.5.21; an older or unverifiable agy fails closed with SLASH_FLAG_UNSUPPORTED."),
+
           conversation: tool.schema
             .string()
             .optional()
@@ -108,6 +113,7 @@ const v1Server: Plugin = async (ctx) => {
               yolo: args.yolo,
               sandbox: args.sandbox,
               continue: args.continue,
+              disableSlashCommands: args.disableSlashCommands,
               conversation: args.conversation,
               model: args.model,
               signal: (context as any)?.signal,

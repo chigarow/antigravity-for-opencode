@@ -9,6 +9,8 @@ import {
   scrubSecrets,
   type SpawnFn,
 } from "../src/agy-runner";
+import AgyPlugin from "../src/index";
+import { AGY_V2_TOOL_SCHEMA, setupV2Plugin } from "../src/agy-v2";
 import path from "node:path";
 import { statSync, existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "os";
@@ -84,14 +86,14 @@ describe("buildAgyArgs", () => {
   test("defaults to hydrogen-4-med tier and 15m timeout", () => {
     const args = buildAgyArgs({ prompt: "do something" });
     expect(args).toContain("--model");
-    expect(args).toContain("Gemini 4 Hydrogen (Medium)");
+    expect(args).toContain("Gemini Hydrogen (Medium)");
     expect(args).toContain("--print-timeout");
     expect(args).toContain("15m");
     expect(args).toContain("-p");
     expect(args[args.length - 1]).toBe("do something");
   });
 
-  test("maps all seventeen versioned tiers correctly", () => {
+  test("maps all twenty-one versioned tiers correctly", () => {
     expect(buildAgyArgs({ prompt: "x", tier: "claude-sonnet-5-5-hi" })).toContain(
       "Claude Sonnet 5.5 (High)"
     );
@@ -111,37 +113,49 @@ describe("buildAgyArgs", () => {
       "Claude Opus 5.5 (Low)"
     );
     expect(buildAgyArgs({ prompt: "x", tier: "neon-4-hi" })).toContain(
-      "Gemini 4 Neon (High)"
+      "Gemini Neon (High)"
     );
     expect(buildAgyArgs({ prompt: "x", tier: "neon-4-med" })).toContain(
-      "Gemini 4 Neon (Medium)"
+      "Gemini Neon (Medium)"
     );
     expect(buildAgyArgs({ prompt: "x", tier: "neon-4-lo" })).toContain(
-      "Gemini 4 Neon (Low)"
+      "Gemini Neon (Low)"
     );
     expect(buildAgyArgs({ prompt: "x", tier: "neon-4-xhigh" })).toContain(
-      "Gemini 4 Neon (XHigh)"
+      "Gemini Neon (XHigh)"
     );
     expect(buildAgyArgs({ prompt: "x", tier: "carbon-4-hi" })).toContain(
-      "Gemini 4 Carbon (High)"
+      "Gemini Carbon (High)"
     );
     expect(buildAgyArgs({ prompt: "x", tier: "carbon-4-med" })).toContain(
-      "Gemini 4 Carbon (Medium)"
+      "Gemini Carbon (Medium)"
     );
     expect(buildAgyArgs({ prompt: "x", tier: "carbon-4-lo" })).toContain(
-      "Gemini 4 Carbon (Low)"
+      "Gemini Carbon (Low)"
+    );
+    expect(buildAgyArgs({ prompt: "x", tier: "helium-hi" })).toContain(
+      "Gemini Helium (High)"
+    );
+    expect(buildAgyArgs({ prompt: "x", tier: "helium-med" })).toContain(
+      "Gemini Helium (Medium)"
+    );
+    expect(buildAgyArgs({ prompt: "x", tier: "helium-lo" })).toContain(
+      "Gemini Helium (Low)"
+    );
+    expect(buildAgyArgs({ prompt: "x", tier: "helium-xhigh" })).toContain(
+      "Gemini Helium (XHigh)"
     );
     expect(buildAgyArgs({ prompt: "x", tier: "hydrogen-4-hi" })).toContain(
-      "Gemini 4 Hydrogen (High)"
+      "Gemini Hydrogen (High)"
     );
     expect(buildAgyArgs({ prompt: "x", tier: "hydrogen-4-med" })).toContain(
-      "Gemini 4 Hydrogen (Medium)"
+      "Gemini Hydrogen (Medium)"
     );
     expect(buildAgyArgs({ prompt: "x", tier: "hydrogen-4-lo" })).toContain(
-      "Gemini 4 Hydrogen (Low)"
+      "Gemini Hydrogen (Low)"
     );
     expect(buildAgyArgs({ prompt: "x", tier: "hydrogen-4-xhigh" })).toContain(
-      "Gemini 4 Hydrogen (XHigh)"
+      "Gemini Hydrogen (XHigh)"
     );
   });
 
@@ -268,7 +282,7 @@ describe("buildAgyArgs", () => {
     expect(args).toContain("15m");
     // Pairing: explicit claude-sonnet-5-5-med stays Sonnet while the omitted tier defaults to hydrogen-4-med
     const omittedArgs = buildAgyArgs({ prompt: "x" });
-    expect(omittedArgs).toContain("Gemini 4 Hydrogen (Medium)");
+    expect(omittedArgs).toContain("Gemini Hydrogen (Medium)");
     expect(omittedArgs).not.toContain("Claude Sonnet 5.5 (Medium)");
   });
 
@@ -338,21 +352,21 @@ describe("buildAgyArgs", () => {
 
   test("hydrogen-4-lo defaults timeout to 15m", () => {
     const args = buildAgyArgs({ prompt: "x", tier: "hydrogen-4-lo" });
-    expect(args).toContain("Gemini 4 Hydrogen (Low)");
+    expect(args).toContain("Gemini Hydrogen (Low)");
     expect(args).toContain("15m");
   });
 
   test("hydrogen-4-hi defaults timeout to 15m when tier is explicit", () => {
     const args = buildAgyArgs({ prompt: "x", tier: "hydrogen-4-hi" });
-    expect(args).toContain("Gemini 4 Hydrogen (High)");
+    expect(args).toContain("Gemini Hydrogen (High)");
     expect(args).toContain("15m");
   });
 
   // ---- hydrogen-4-med default tier ----
 
-  test("hydrogen-4-med maps to Gemini 4 Hydrogen (Medium) and defaults timeout to 15m", () => {
+  test("hydrogen-4-med maps to Gemini Hydrogen (Medium) and defaults timeout to 15m", () => {
     const args = buildAgyArgs({ prompt: "x", tier: "hydrogen-4-med" });
-    expect(args).toContain("Gemini 4 Hydrogen (Medium)");
+    expect(args).toContain("Gemini Hydrogen (Medium)");
     expect(args).toContain("15m");
   });
 
@@ -360,32 +374,32 @@ describe("buildAgyArgs", () => {
     const medArgs = buildAgyArgs({ prompt: "x", tier: "hydrogen-4-med" });
     const hiArgs = buildAgyArgs({ prompt: "x", tier: "hydrogen-4-hi" });
     const loArgs = buildAgyArgs({ prompt: "x", tier: "hydrogen-4-lo" });
-    expect(medArgs).toContain("Gemini 4 Hydrogen (Medium)");
-    expect(hiArgs).toContain("Gemini 4 Hydrogen (High)");
-    expect(loArgs).toContain("Gemini 4 Hydrogen (Low)");
-    expect(medArgs).not.toContain("Gemini 4 Hydrogen (High)");
-    expect(medArgs).not.toContain("Gemini 4 Hydrogen (Low)");
-    expect(hiArgs).not.toContain("Gemini 4 Hydrogen (Medium)");
-    expect(loArgs).not.toContain("Gemini 4 Hydrogen (Medium)");
+    expect(medArgs).toContain("Gemini Hydrogen (Medium)");
+    expect(hiArgs).toContain("Gemini Hydrogen (High)");
+    expect(loArgs).toContain("Gemini Hydrogen (Low)");
+    expect(medArgs).not.toContain("Gemini Hydrogen (High)");
+    expect(medArgs).not.toContain("Gemini Hydrogen (Low)");
+    expect(hiArgs).not.toContain("Gemini Hydrogen (Medium)");
+    expect(loArgs).not.toContain("Gemini Hydrogen (Medium)");
   });
 
   // ---- carbon-4 family: mapping, 15m default, distinctness, overrides (paid Pro & Ultra upstream) ----
 
-  test("carbon-4-hi maps to Gemini 4 Carbon (High) and defaults timeout to 15m", () => {
+  test("carbon-4-hi maps to Gemini Carbon (High) and defaults timeout to 15m", () => {
     const args = buildAgyArgs({ prompt: "x", tier: "carbon-4-hi" });
-    expect(args).toContain("Gemini 4 Carbon (High)");
+    expect(args).toContain("Gemini Carbon (High)");
     expect(args).toContain("15m");
   });
 
-  test("carbon-4-med maps to Gemini 4 Carbon (Medium) and defaults timeout to 15m", () => {
+  test("carbon-4-med maps to Gemini Carbon (Medium) and defaults timeout to 15m", () => {
     const args = buildAgyArgs({ prompt: "x", tier: "carbon-4-med" });
-    expect(args).toContain("Gemini 4 Carbon (Medium)");
+    expect(args).toContain("Gemini Carbon (Medium)");
     expect(args).toContain("15m");
   });
 
-  test("carbon-4-lo maps to Gemini 4 Carbon (Low) and defaults timeout to 15m", () => {
+  test("carbon-4-lo maps to Gemini Carbon (Low) and defaults timeout to 15m", () => {
     const args = buildAgyArgs({ prompt: "x", tier: "carbon-4-lo" });
-    expect(args).toContain("Gemini 4 Carbon (Low)");
+    expect(args).toContain("Gemini Carbon (Low)");
     expect(args).toContain("15m");
   });
 
@@ -393,12 +407,12 @@ describe("buildAgyArgs", () => {
     const hiArgs = buildAgyArgs({ prompt: "x", tier: "carbon-4-hi" });
     const medArgs = buildAgyArgs({ prompt: "x", tier: "carbon-4-med" });
     const loArgs = buildAgyArgs({ prompt: "x", tier: "carbon-4-lo" });
-    expect(hiArgs).toContain("Gemini 4 Carbon (High)");
-    expect(medArgs).toContain("Gemini 4 Carbon (Medium)");
-    expect(loArgs).toContain("Gemini 4 Carbon (Low)");
-    expect(hiArgs).not.toContain("Gemini 4 Carbon (Medium)");
-    expect(medArgs).not.toContain("Gemini 4 Carbon (High)");
-    expect(loArgs).not.toContain("Gemini 4 Carbon (High)");
+    expect(hiArgs).toContain("Gemini Carbon (High)");
+    expect(medArgs).toContain("Gemini Carbon (Medium)");
+    expect(loArgs).toContain("Gemini Carbon (Low)");
+    expect(hiArgs).not.toContain("Gemini Carbon (Medium)");
+    expect(medArgs).not.toContain("Gemini Carbon (High)");
+    expect(loArgs).not.toContain("Gemini Carbon (High)");
   });
 
   test("carbon-4-lo with explicit timeout uses the explicit value, not the 15m default", () => {
@@ -414,7 +428,7 @@ describe("buildAgyArgs", () => {
       model: "Custom Carbon Low Override",
     });
     expect(args).toContain("Custom Carbon Low Override");
-    expect(args).not.toContain("Gemini 4 Carbon (Low)");
+    expect(args).not.toContain("Gemini Carbon (Low)");
   });
 
   test("model override wins when both model and tier are set", () => {
@@ -424,7 +438,7 @@ describe("buildAgyArgs", () => {
       model: "Custom Override Model",
     });
     expect(args).toContain("Custom Override Model");
-    expect(args).not.toContain("Gemini 4 Hydrogen (High)");
+    expect(args).not.toContain("Gemini Hydrogen (High)");
   });
 
   test("model-only forwarding: tier omitted, exact display label drives selection", () => {
@@ -432,7 +446,7 @@ describe("buildAgyArgs", () => {
     // from `agy models` via model. The default tier's label must not leak in.
     const args = buildAgyArgs({ prompt: "x", model: "Gemini 3.8 Flash (Medium)" });
     expect(args[args.indexOf("--model") + 1]).toBe("Gemini 3.8 Flash (Medium)");
-    expect(args).not.toContain("Gemini 4 Hydrogen (Medium)");
+    expect(args).not.toContain("Gemini Hydrogen (Medium)");
   });
 
   // ---- INVALID_TIER: removed / unknown tier names ----
@@ -658,6 +672,26 @@ describe("runAgy (injected spawn)", () => {
       await runAgy({ prompt: "quota test" }, fakeSpawn);
     } catch (e: any) {
       expect(e.code).toBe("QUOTA_EXHAUSTED");
+    }
+  });
+
+  test("characterization pin: exact NON_RETRYABLE_QUOTA_EXCEEDED stderr classifies as QUOTA_EXHAUSTED", async () => {
+    // Characterization PIN (agy 1.5.28 error name): passes pre-change; it locks
+    // the classifier contract, it is not a RED roster item.
+    const fakeSpawn: SpawnFn = (() =>
+      createFakeProc({
+        stdout: "",
+        stderr: "NON_RETRYABLE_QUOTA_EXCEEDED",
+        exitCode: 1,
+      })) as any;
+
+    try {
+      await runAgy({ prompt: "quota pin" }, fakeSpawn);
+      throw new Error("expected AgyError");
+    } catch (e: any) {
+      expect(e).toBeInstanceOf(AgyError);
+      expect(e.code).toBe("QUOTA_EXHAUSTED");
+      expect(typeof e.details?.durationMs).toBe("number");
     }
   });
 
@@ -944,7 +978,7 @@ describe("runAgy (injected spawn)", () => {
       expect(typeof e.details?.durationMs).toBe("number");
       expect(e.details.durationMs).toBeGreaterThanOrEqual(2_000);
       // Omitted tier: EMPTY_OUTPUT details.model must report the hydrogen default
-      expect(e.details?.model).toBe("Gemini 4 Hydrogen (Medium)");
+      expect(e.details?.model).toBe("Gemini Hydrogen (Medium)");
     }
   });
 
@@ -1579,6 +1613,272 @@ describe("stderr secret scrubbing (S2)", () => {
     );
     expect(scrubbed).toContain("[REDACTED]");
     expect(scrubbed).not.toContain("ya29.test123");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A8: opt-in disableSlashCommands (v1 + v2 + version gate)
+// ---------------------------------------------------------------------------
+
+describe("disableSlashCommands (A8)", () => {
+  function gatedSpawn(opts: {
+    versionStdout?: string;
+    versionExitCode?: number;
+    versionSpawnError?: Error;
+    versionHang?: boolean;
+    mainStdout?: string;
+  }) {
+    const calls: string[][] = [];
+    const spawnFn = ((argv: string[]) => {
+      calls.push([...argv]);
+      if (argv[0] === "agy" && argv[1] === "--version") {
+        if (opts.versionSpawnError) throw opts.versionSpawnError;
+        if (opts.versionHang) return makeHangingProc();
+        return createFakeProc({
+          stdout: opts.versionStdout ?? "",
+          stderr: "",
+          exitCode: opts.versionExitCode ?? 0,
+        });
+      }
+      return createFakeProc({ stdout: opts.mainStdout ?? "OK", stderr: "", exitCode: 0 });
+    }) as unknown as SpawnFn;
+    const versionCalls = () => calls.filter((a) => a[1] === "--version");
+    const mainCalls = () => calls.filter((a) => !(a[0] === "agy" && a[1] === "--version"));
+    return { spawnFn, calls, versionCalls, mainCalls };
+  }
+
+  function makeHangingProc() {
+    const controllers: ReadableStreamDefaultController<Uint8Array>[] = [];
+    const stream = () =>
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controllers.push(controller);
+        },
+      });
+    let settle!: (code: number) => void;
+    const exited = new Promise<number>((resolve) => {
+      settle = resolve;
+    });
+    let killed = false;
+    return {
+      stdin: { end: () => {} },
+      stdout: stream(),
+      stderr: stream(),
+      exited,
+      kill: () => {
+        if (killed) return;
+        killed = true;
+        for (const c of controllers) {
+          try {
+            c.close();
+          } catch {}
+        }
+        settle(143);
+      },
+    } as any;
+  }
+
+  async function expectSlashGateError(
+    promise: Promise<unknown>,
+    expectedDetails: Record<string, unknown>
+  ) {
+    try {
+      await promise;
+      throw new Error("expected AgyError SLASH_FLAG_UNSUPPORTED");
+    } catch (e) {
+      expect(e).toBeInstanceOf(AgyError);
+      const err = e as AgyError;
+      expect(err.code).toBe("SLASH_FLAG_UNSUPPORTED");
+      expect(err.details).toEqual(expectedDetails);
+    }
+  }
+
+  test("v1 and v2 schemas accept the optional boolean disableSlashCommands", async () => {
+    const hooks: any = await (AgyPlugin as any)({});
+    const v1Schema = hooks.tool?.agy?.args?.disableSlashCommands;
+    expect(v1Schema).toBeDefined();
+    expect(v1Schema.safeParse(true).success).toBe(true);
+    expect(v1Schema.safeParse(false).success).toBe(true);
+    expect(v1Schema.safeParse(undefined).success).toBe(true);
+    expect(v1Schema.safeParse("yes").success).toBe(false);
+
+    const v2Schema = (AGY_V2_TOOL_SCHEMA.properties as any).disableSlashCommands;
+    expect(v2Schema).toBeDefined();
+    expect(v2Schema.type).toBe("boolean");
+    expect(AGY_V2_TOOL_SCHEMA.required).not.toContain("disableSlashCommands");
+  });
+
+  test("v1 execute rejects non-boolean disableSlashCommands with INVALID_ARGUMENT before tier check", async () => {
+    const hooks: any = await (AgyPlugin as any)({});
+    const res = await hooks.tool.agy.execute(
+      { prompt: "x", tier: "non-existent-tier", disableSlashCommands: "yes" },
+      { signal: new AbortController().signal }
+    );
+    expect(res.metadata.error).toBe(true);
+    expect(res.metadata.code).toBe("INVALID_ARGUMENT");
+    expect(res.metadata.details).toEqual({ argument: "disableSlashCommands" });
+    const lines = String(res.output).split("\n");
+    expect(lines[0]).toBe("AGY_ERROR [INVALID_ARGUMENT]");
+    expect(lines[1]).toBe('disableSlashCommands must be a boolean, received "yes"');
+  });
+
+  test("v2 execute rejects non-boolean disableSlashCommands with INVALID_ARGUMENT before tier check", async () => {
+    let captured: any;
+    await setupV2Plugin({
+      tool: { transform: (fn: any) => fn({ add: (d: any) => (captured = d) }) },
+    });
+    expect(captured).toBeDefined();
+    const res = await captured.execute(
+      { prompt: "x", tier: "non-existent-tier", disableSlashCommands: "yes" },
+      { signal: new AbortController().signal }
+    );
+    expect(res.metadata.error).toBe(true);
+    expect(res.metadata.code).toBe("INVALID_ARGUMENT");
+    expect(res.metadata.details).toEqual({ argument: "disableSlashCommands" });
+    const lines = String(res.content).split("\n");
+    expect(lines[0]).toBe("AGY_ERROR [INVALID_ARGUMENT]");
+    expect(lines[1]).toBe('disableSlashCommands must be a boolean, received "yes"');
+  });
+
+  for (const raw of ["1.5.21", "v1.5.21", "1.5.21+build", "1.6.0-rc.1"]) {
+    test(`probed ${raw} inserts --disable-slash-commands before -p`, async () => {
+      const { spawnFn, versionCalls, mainCalls } = gatedSpawn({
+        versionStdout: `${raw}\n`,
+      });
+      const result = await runAgy({ prompt: "x", disableSlashCommands: true }, spawnFn);
+      expect(result.exitCode).toBe(0);
+      expect(versionCalls()).toHaveLength(1);
+      expect(versionCalls()[0]).toEqual(["agy", "--version"]);
+      expect(mainCalls()).toHaveLength(1);
+      const argv = mainCalls()[0];
+      const flagIdx = argv.indexOf("--disable-slash-commands");
+      const pIdx = argv.indexOf("-p");
+      expect(flagIdx).toBeGreaterThan(-1);
+      expect(pIdx).toBeGreaterThan(-1);
+      expect(flagIdx).toBeLessThan(pIdx);
+    });
+  }
+
+  for (const [raw, probed] of [
+    ["1.5.20", "1.5.20"],
+    ["1.5.21-rc.1", "1.5.21-rc.1"],
+  ] as const) {
+    test(`probed ${raw} fails closed SLASH_FLAG_UNSUPPORTED with exact details`, async () => {
+      const { spawnFn, mainCalls } = gatedSpawn({ versionStdout: `${raw}\n` });
+      await expectSlashGateError(
+        runAgy({ prompt: "x", disableSlashCommands: true }, spawnFn),
+        { probedVersion: probed }
+      );
+      expect(mainCalls()).toHaveLength(0);
+    });
+  }
+
+  test("probe unparseable stdout fails closed with exact details", async () => {
+    const { spawnFn, mainCalls } = gatedSpawn({ versionStdout: "not a version\n" });
+    await expectSlashGateError(
+      runAgy({ prompt: "x", disableSlashCommands: true }, spawnFn),
+      { probedVersion: null, probeError: "unparseable version output" }
+    );
+    expect(mainCalls()).toHaveLength(0);
+  });
+
+  test("probe spawn failure fails closed with exact details", async () => {
+    const { spawnFn, mainCalls } = gatedSpawn({
+      versionSpawnError: new Error("spawn agy ENOENT"),
+    });
+    await expectSlashGateError(
+      runAgy({ prompt: "x", disableSlashCommands: true }, spawnFn),
+      { probedVersion: null, probeError: "version probe failed to spawn" }
+    );
+    expect(mainCalls()).toHaveLength(0);
+  });
+
+  test("probe non-zero exit fails closed with exact details", async () => {
+    const { spawnFn, mainCalls } = gatedSpawn({ versionStdout: "", versionExitCode: 1 });
+    await expectSlashGateError(
+      runAgy({ prompt: "x", disableSlashCommands: true }, spawnFn),
+      { probedVersion: null, probeError: "version probe exited non-zero" }
+    );
+    expect(mainCalls()).toHaveLength(0);
+  });
+
+  test("probe timeout fails closed with exact details", async () => {
+    const { spawnFn, mainCalls } = gatedSpawn({ versionHang: true });
+    await expectSlashGateError(
+      runAgy({ prompt: "x", disableSlashCommands: true }, spawnFn),
+      { probedVersion: null, probeError: "version probe timed out" }
+    );
+    expect(mainCalls()).toHaveLength(0);
+  }, 10_000);
+
+  test.each([
+    ["omitted", undefined],
+    ["false", false],
+  ] as const)("disableSlashCommands %s spawns zero --version probes", async (_label, value) => {
+    const { spawnFn, calls } = gatedSpawn({ versionStdout: "1.5.21\n" });
+    const opts = value === undefined ? { prompt: "x" } : { prompt: "x", disableSlashCommands: value };
+    const result = await runAgy(opts, spawnFn);
+    expect(result.exitCode).toBe(0);
+    expect(calls.filter((argv) => argv[1] === "--version")).toHaveLength(0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).not.toContain("--disable-slash-commands");
+  });
+
+  test("buildAgyArgs stays pure and never emits --disable-slash-commands", () => {
+    const args = buildAgyArgs({ prompt: "x", disableSlashCommands: true });
+    expect(args).not.toContain("--disable-slash-commands");
+    expect(args[args.length - 2]).toBe("-p");
+  });
+
+  test("probe ignores a pre-aborted caller signal; main child is terminated", async () => {
+    const calls: string[][] = [];
+    let mainKilled = 0;
+    const spawnFn = ((argv: string[]) => {
+      calls.push([...argv]);
+      if (argv[0] === "agy" && argv[1] === "--version") {
+        return createFakeProc({ stdout: "1.5.21\n", exitCode: 0 });
+      }
+      return makeHangingProcWithKill(() => {
+        mainKilled += 1;
+      });
+    }) as unknown as SpawnFn;
+    const ac = new AbortController();
+    ac.abort();
+    await expect(
+      runAgy({ prompt: "x", disableSlashCommands: true, signal: ac.signal }, spawnFn)
+    ).rejects.toMatchObject({ code: "TIMEOUT" });
+    expect(calls.filter((argv) => argv[1] === "--version")).toHaveLength(1);
+    expect(calls.filter((argv) => argv[1] !== "--version")).toHaveLength(1);
+    expect(mainKilled).toBeGreaterThan(0);
+
+    function makeHangingProcWithKill(onKill: () => void) {
+      const controllers: ReadableStreamDefaultController<Uint8Array>[] = [];
+      const stream = () =>
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controllers.push(controller);
+          },
+        });
+      let settle!: (code: number) => void;
+      const exited = new Promise<number>((resolve) => {
+        settle = resolve;
+      });
+      return {
+        stdin: { end: () => {} },
+        stdout: stream(),
+        stderr: stream(),
+        exited,
+        kill: () => {
+          onKill();
+          for (const c of controllers) {
+            try {
+              c.close();
+            } catch {}
+          }
+          settle(143);
+        },
+      } as any;
+    }
   });
 });
 
